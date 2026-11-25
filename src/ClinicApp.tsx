@@ -279,8 +279,8 @@ function ProposalPanel({ proposal, clinic, wallet }: { proposal: Proposal; clini
     {proposal.moves.length ? <div className="moves">
       {proposal.moves.map(move => <div className={`move ${mine?.holder === move.holder ? "own" : ""}`} key={move.holder}>
         <div><strong>{move.gives.alias}</strong><small>{mine?.holder === move.holder ? "Your booking" : shortAddress(move.holder)}</small></div>
-        <div><small>Gives · {deskLabel(clinic, move.gives.issuer)}</small><b>{localTime(move.gives.start)}</b></div>
-        <div><small>Receives · {deskLabel(clinic, move.receives.issuer)}</small><b>{localTime(move.receives.start)}</b></div>
+        <div><small>{mine?.holder === move.holder ? "You give" : "Gives"} · {deskLabel(clinic, move.gives.issuer)}</small><b>{localTime(move.gives.start)}</b></div>
+        <div><small>{mine?.holder === move.holder ? "You receive" : "Receives"} · {deskLabel(clinic, move.receives.issuer)}</small><b>{localTime(move.receives.start)}</b></div>
         <span className={`tag ${move.approved ? "confirmed" : ""}`}>{move.approved ? "Approved" : "Waiting"}</span>
       </div>)}</div> : <p className="muted">This proposal is closed or unavailable. The clinic roster shows the current assignments.</p>}
     {proposal.state === "stale" && <p className="notice">A booking changed after this proposal was created. Open the roster to see the current assignments.</p>}

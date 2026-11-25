@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { GNOWEB, NETWORK, PACKAGE_STATUS, REALM, blockLink, deadlineTime, localTime, resultLink } from "./chain.ts";
+import { GNOWEB, NETWORK, PACKAGE_STATUS, REALM, RPC, blockLink, deadlineTime, localTime, resultLink } from "./chain.ts";
 import type { Reservation, TxRef } from "./chain.ts";
 import { clinicHref, proposalHref } from "./ClinicApp.tsx";
 
@@ -24,7 +24,7 @@ type Evidence = {
 };
 
 function ChainLink({ tx, label, refused }: { tx: TxRef; label: string; refused?: boolean }) {
-  return <a className="proof-link" href={refused ? resultLink(tx.height) : blockLink(tx.height)} target="_blank" rel="noreferrer">
+  return <a className="proof-link" href={refused ? resultLink(tx.height) : RPC + "/tx?hash=0x" + tx.hash} target="_blank" rel="noreferrer">
     <strong>{label} ↗</strong><small>Block {tx.height.toLocaleString()} · {tx.hash.slice(0, 10)}…</small>
   </a>;
 }
@@ -84,9 +84,15 @@ export function Replay() {
           <h2>{headings[step]}</h2><p>{explanations[step]}</p>
         </div>
         <div className="approve-list" aria-label={approvals + " of 3 approvals"}>
-          {rotation.approvals.map((approval, index) => <span key={approval.alias} className={index < approvals ? "checked" : ""}>
-            {index < approvals ? "✓ " : ""}{approval.alias}<small>{index < approvals ? "Approved" : "Waiting"}</small>
-          </span>)}
+          {rotation.approvals.map((approval, index) => {
+            const from = rotation.before.find(slot => slot.alias === approval.alias);
+            const to = rotation.after.find(slot => slot.holder === from?.holder);
+            return <span key={approval.alias} className={index < approvals ? "checked" : ""}>
+              {index < approvals ? "✓ " : ""}{approval.alias}
+              {from && to && <small>{localTime(from.start)} → {localTime(to.start)}</small>}
+              <small>{index < approvals ? "Approved" : "Waiting"}</small>
+            </span>;
+          })}
         </div>
         <div className="replay-proof">
           {step >= 1 && step <= 3 && <ChainLink tx={rotation.approvals[step - 1]} label={rotation.approvals[step - 1].alias + " approval"} />}
@@ -121,6 +127,7 @@ export function Replay() {
         <ChainLink tx={pair.settlement} label="Two-team settlement" />
         <ChainLink tx={pair.refusal} label="Two-team refusal before consent" refused />
         <ChainLink tx={activation} label="Realm activation" />
+        <a href={blockLink(activation.height)}>Inspect activation block ↗</a>
       </div>
     </section>
   </>;
