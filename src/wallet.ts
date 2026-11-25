@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { ChainError, NETWORK, REALM, findResult, normalHash, readTip, walletError } from "./chain.ts";
 import type { PendingTx, TxRef } from "./chain.ts";
 
@@ -96,6 +96,9 @@ export function useWallet(onConfirmed: () => void) {
     try { await resolve(pending, 1); }
     finally { setBusy(false); }
   }
+
+  const restoreConfirmation = useEffectEvent(() => { void refreshPending(); });
+  useEffect(() => { restoreConfirmation(); }, []);
 
   async function send(func: string, args: (string | number | boolean)[], action: string, clinic?: number) {
     if (busy || pending || !account) return;
