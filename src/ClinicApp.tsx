@@ -1,0 +1,312 @@
+import { useEffect, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { GNOWEB, blockLink, deadlineTime, localTime, readClinic, readProposal, readReceipt, readRoster, readTip, shortAddress } from "./chain.ts";
+import type { Clinic, Proposal, Receipt, Reservation } from "./chain.ts";
+import { addressPattern } from "./wallet.ts";
+import type { Wallet } from "./wallet.ts";
+
+type ClinicData = { clinic: Clinic; roster: Reservation[]; chainTime: number; proposal?: Proposal; receipt?: Receipt };
+
+export function clinicHref(id: number) { return "/clinic/" + id; }
+export function proposalHref(clinic: number, id: number) { return clinicHref(clinic) + "/proposal/" + id; }
+const zoned = (value: FormDataEntryValue | null) => Math.floor(Date.parse(String(value) + ":00+01:00") / 1000);
+const deskLabel = (clinic: Clinic, issuer: string) => issuer === clinic.issuers[0] ? "Desk A" : "Desk B";
+
+export function NewClinic({ wallet }: { wallet: Wallet }) {
+  const [message, setMessage] = useState("");
+  const [created, setCreated] = useState<number>();
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setMessage("");
+    const values = new FormData(event.currentTarget);
+    const address = String(values.get("desk")).trim();
+    if (!addressPattern.test(address)) {
+      setMessage("Enter the second desk’s Onyx address.");
+      return;
+    }
+    if (address === wallet.account?.address) {
+      setMessage("Use an independent address for the second desk.");
+      return;
+    }
+    const start = zoned(values.get("start"));
+    const end = zoned(values.get("end"));
+    const cutoff = zoned(values.get("cutoff"));
+    if (![start, end, cutoff].every(Number.isSafeInteger) || cutoff <= Date.now() / 1000 ||
+        cutoff > start || end - start < 900 || end - start > 86400) {
+      setMessage("Choose a future cutoff and a clinic lasting between 15 minutes and one day.");
+      return;
+    }
+    const result = await wallet.send("Create", [address, start, end, cutoff], "Clinic draft");
+    if (result?.returnID) setCreated(result.returnID);
+    else if (result) setMessage("Draft confirmed. Open its clinic number from the transaction result.");
+  }
+  return <section className="panel narrow">
+    <p className="kicker">DESK SETUP</p>
+    <h1>Create a clinic</h1>
+    <p className="muted">Invite the second desk and set the window for your appointments. Times are in WAT.</p>
+    {created ? <div className="notice"><a href={clinicHref(created)}>Open clinic {created} and enroll teams →</a></div> :
+      <form className="form" onSubmit={create}>
+        <label>Second desk’s Onyx address<input name="desk" required autoComplete="off" placeholder="g1…" aria-describedby={message ? "create-message" : undefined} /></label>
+        <div className="form-row">
+          <label>Clinic starts<input type="datetime-local" name="start" required /></label>
+          <label>Clinic ends<input type="datetime-local" name="end" required /></label>
+        </div>
+        <label>Exchange cutoff<input type="datetime-local" name="cutoff" required /></label>
+        {message && <p id="create-message" role="status" className="form-message">{message}</p>}
+        <button className="button primary" disabled={!wallet.ready}>Create draft</button>
+        {!wallet.ready && <p className="caption">Connect an Onyx wallet to create a clinic.</p>}
+      </form>}
+  </section>;
+}
+
+export function ClinicPage({ id, proposalId, refresh, wallet }: { id: number; proposalId?: number; refresh: number; wallet: Wallet }) {
+  const [data, setData] = useState<ClinicData>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    async function read() {
+      try {
+        const [clinic, roster, proposal, tip] = await Promise.all([
+          readClinic(id), readRoster(id), proposalId ? readProposal(id, proposalId) : undefined, readTip(),
+        ]);
+        const receipt = proposal?.state === "settled" ? await readReceipt(id, proposal.id) : undefined;
+        if (alive) { setData({ clinic, roster, chainTime: tip.time, proposal, receipt }); setError(""); }
+      } catch (reason) {
+        if (alive) setError(reason instanceof Error ? reason.message : "Onyx could not load this clinic.");
+      }
+    }
+    void read();
+    const poll = window.setInterval(read, 15000);
+    return () => { alive = false; window.clearInterval(poll); };
+  }, [id, proposalId, refresh]);
+
+  if (!data) return <section className="panel narrow" aria-live="polite">
+    <h1>{error ? "Clinic unavailable" : "Opening clinic"}</h1>
+    <p className="muted">{error || "Reading the confirmed roster on Onyx."}</p>
+    {error && <a className="button secondary" href="/demo">Open the exchange replay →</a>}
+  </section>;
+  const { clinic, roster, chainTime, proposal, receipt } = data;
+  const address = wallet.account?.address;
+  const myBooking = roster.find(item => item.active && item.holder === address);
+  const isDesk = Boolean(address && clinic.issuers.includes(address));
+  const exchangeClosed = chainTime >= clinic.cutoff;
+
+  return <>
+    <div className="page-head">
+      <div>
+        <p className="kicker">MENTOR CLINIC · ONYX</p>
+        <h1>{proposal ? `Exchange #${proposal.id}` : `Clinic #${clinic.id}`}</h1>
+        <p className="muted">Clinic starts {deadlineTime(clinic.start)} · Exchange cutoff {deadlineTime(clinic.cutoff)}</p>
+      </div>
+      {proposal ? <a className="button secondary" href={clinicHref(id)}>Back to roster</a>
+        : <a className="button secondary" href={GNOWEB + ":" + id}>View on Gno ↗</a>}
+    </div>
+    {error && <p className="notice" role="status">{error} Showing the last confirmed view.</p>}
+    {proposal ? <div className="clinic-grid">
+      <ProposalPanel proposal={proposal} clinic={clinic} wallet={wallet} />
+      <div>{receipt ? <ReceiptPanel receipt={receipt} /> : <Booking booking={myBooking} wallet={wallet} clinic={clinic} />}</div>
+    </div> : <div className="clinic-grid">
+      <div>
+        {!clinic.accepted && <section className="panel draft">
+          <p className="kicker">DRAFT REVISION {clinic.revision}</p><h2>Waiting for the second desk</h2>
+          <p className="muted">The second desk reviews and accepts this exact team list and schedule.</p>
+          <ul>{clinic.teams.map(team => <li key={team.address}>{team.alias} <code>{shortAddress(team.address)}</code></li>)}</ul>
+        </section>}
+        <section className="panel roster" aria-label="Confirmed clinic roster">
+          <div className="panel-heading"><div><p className="kicker">SHARED ROSTER</p><h2>Appointments</h2></div>
+            <span className="tag">{roster.filter(item => item.active).length} active</span></div>
+          {roster.length ? <div className="roster-list">{roster.map(item => <div className="roster-row" key={item.id}>
+            <div className="roster-time">{localTime(item.start)}<small>WAT</small></div>
+            <div><strong>{item.alias}</strong><span>{deskLabel(clinic, item.issuer)} · Appointment #{item.id}</span></div>
+            <span className={`tag ${item.active ? "confirmed" : ""}`}>{item.active ? "Confirmed" : "Canceled"}</span>
+          </div>)}</div> : <p className="muted">Appointments appear after both desks have accepted the clinic.</p>}
+        </section>
+        {isDesk && <DeskPanel clinic={clinic} roster={roster} wallet={wallet} />}
+      </div>
+      <aside>
+        <Booking booking={myBooking} wallet={wallet} clinic={clinic} />
+        {myBooking && clinic.accepted && !exchangeClosed && !error &&
+          <Composer clinic={clinic} booking={myBooking} roster={roster} chainTime={chainTime} wallet={wallet} />}
+        {myBooking && exchangeClosed && <p className="notice">The exchange window has closed. Your confirmed appointment is shown above.</p>}
+        {clinic.accepted && <OpenProposal clinicId={clinic.id} />}
+      </aside>
+    </div>}
+  </>;
+}
+
+function Booking({ booking, wallet, clinic }: { booking?: Reservation; wallet: Wallet; clinic: Clinic }) {
+  return <section className="panel booking">
+    <p className="kicker">YOUR APPOINTMENT</p>
+    {booking ? <><h2>{localTime(booking.start)} <small>WAT</small></h2>
+      <p>{booking.alias} · {deskLabel(clinic, booking.issuer)}</p>
+      <span className="tag confirmed">Confirmed</span></> :
+      <><h2>{wallet.account ? "No booking for this wallet" : "See your booking"}</h2>
+        <p className="muted">{wallet.account ? "Both desks see the same confirmed assignments." :
+          "Connect the Adena account enrolled in this clinic to see your appointment and approve an exchange."}</p>
+        {!wallet.account && <button type="button" className="button secondary" onClick={wallet.connect} disabled={wallet.busy}>Connect Adena</button>}</>}
+  </section>;
+}
+
+function OpenProposal({ clinicId }: { clinicId: number }) {
+  return <form className="panel compact form" action={clinicHref(clinicId)} onSubmit={event => {
+    event.preventDefault();
+    const id = Number(new FormData(event.currentTarget).get("proposal"));
+    if (Number.isSafeInteger(id) && id > 0) window.location.assign(proposalHref(clinicId, id));
+  }}>
+    <label>Open proposal number<input name="proposal" type="number" min="1" required placeholder="e.g. 3" /></label>
+    <button className="button secondary">Open proposal</button>
+  </form>;
+}
+
+function DeskPanel({ clinic, roster, wallet }: { clinic: Clinic; roster: Reservation[]; wallet: Wallet }) {
+  const address = wallet.account?.address;
+  const isFirst = address === clinic.issuers[0];
+  async function enroll(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const result = await wallet.send("Enroll", [clinic.id, String(data.get("address")).trim(), String(data.get("alias")).trim()], "Team enrollment", clinic.id);
+    if (result) form.reset();
+  }
+  async function issue(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const result = await wallet.send("Issue", [clinic.id, zoned(data.get("time")), String(data.get("team"))], "Appointment", clinic.id);
+    if (result) form.reset();
+  }
+  const [cancelId, setCancelId] = useState<number>();
+  const mySlots = roster.filter(item => item.issuer === address && item.active);
+  const availableTeams = clinic.teams.filter(team => !roster.some(item => item.active && item.holder === team.address));
+  return <section className="panel desk">
+    <p className="kicker">{isFirst ? "DESK A" : "DESK B"}</p><h2>Desk controls</h2>
+    {!clinic.accepted && isFirst && <form className="form" onSubmit={enroll}>
+      <div className="form-row">
+        <label>Public team alias<input name="alias" maxLength={24} required pattern="[A-Za-z0-9 \-]+" /></label>
+        <label>Onyx address<input name="address" required pattern="g1[02-9ac-hj-np-z]{38}" /></label>
+      </div><button className="button secondary" disabled={!wallet.ready}>Enroll team</button>
+    </form>}
+    {!clinic.accepted && !isFirst && <button type="button" className="button primary"
+      disabled={!wallet.ready || clinic.teams.length < 2}
+      onClick={() => wallet.send("Accept", [clinic.id, clinic.revision], "Draft acceptance", clinic.id)}>
+      Accept draft revision {clinic.revision}
+    </button>}
+    {clinic.accepted && <form className="form" onSubmit={issue}>
+      <div className="form-row">
+        <label>Team<select required name="team" defaultValue="">
+          <option value="">Select a team</option>
+          {availableTeams.map(team => <option key={team.address} value={team.address}>{team.alias}</option>)}
+        </select></label>
+        <label>Appointment time (WAT)<input required name="time" type="datetime-local" /></label>
+      </div><button className="button secondary" disabled={!wallet.ready || !availableTeams.length}>Issue appointment</button>
+    </form>}
+    {!!mySlots.length && <div className="manage-list">{mySlots.map(item => <div key={item.id}>
+      <span>{localTime(item.start)} · {item.alias}</span>
+      {cancelId === item.id ? <div className="button-row">
+        <button type="button" className="button danger" disabled={!wallet.ready} onClick={async () => {
+          if (await wallet.send("CancelSlot", [clinic.id, item.id], "Appointment cancellation", clinic.id)) setCancelId(undefined);
+        }}>Confirm cancellation</button>
+        <button type="button" className="button secondary" onClick={() => setCancelId(undefined)}>Keep slot</button>
+      </div> : <button className="link" type="button" onClick={() => setCancelId(item.id)}>Cancel appointment</button>}
+    </div>)}</div>}
+  </section>;
+}
+
+function Composer({ clinic, booking, roster, chainTime, wallet }: {
+  clinic: Clinic; booking: Reservation; roster: Reservation[]; chainTime: number; wallet: Wallet;
+}) {
+  const [size, setSize] = useState(2);
+  const [secondId, setSecondId] = useState("");
+  const [thirdId, setThirdId] = useState("");
+  const [created, setCreated] = useState<number>();
+  const candidates = roster.filter(item => item.active && item.id !== booking.id);
+  const second = candidates.find(item => item.id === Number(secondId));
+  const third = size === 3 ? candidates.find(item => item.id === Number(thirdId) && item.id !== second?.id) : undefined;
+  const slots = second && (size === 2 || third) ? (third ? [booking, second, third] : [booking, second]) : [];
+  const expiry = slots.length ? Math.min(clinic.cutoff, chainTime + 86400, ...slots.map(slot => slot.start - 1)) : 0;
+  async function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!second || (size === 3 && !third) || !expiry) return;
+    const result = await wallet.send("Propose", [clinic.id, booking.id, second.id, third?.id ?? 0,
+      booking.revision, second.revision, third?.revision ?? 0, expiry], "Exchange proposal", clinic.id);
+    if (result?.returnID) setCreated(result.returnID);
+  }
+  return <section className="panel compact">
+    <h2>Propose an exchange</h2>
+    {created ? <a className="button primary" href={proposalHref(clinic.id, created)}>Review proposal #{created} →</a> :
+      <form className="form" onSubmit={create}>
+        <fieldset className="choice"><legend>Teams in this exchange</legend>
+          {[2, 3].map(count => <label key={count}>
+            <input type="radio" name="size" checked={size === count} onChange={() => setSize(count)} /> {count} teams
+          </label>)}
+        </fieldset>
+        <label>Your requested time<select required value={secondId} onChange={event => setSecondId(event.target.value)}>
+          <option value="">Select an appointment</option>
+          {candidates.map(slot => <option key={slot.id} value={slot.id}>{localTime(slot.start)} · {slot.alias}</option>)}
+        </select></label>
+        {size === 3 && <label>Third team’s appointment<select required value={thirdId} onChange={event => setThirdId(event.target.value)}>
+          <option value="">Select an appointment</option>
+          {candidates.filter(slot => slot.id !== second?.id).map(slot =>
+            <option key={slot.id} value={slot.id}>{localTime(slot.start)} · {slot.alias}</option>)}
+        </select></label>}
+        {!!slots.length && <div className="preview-list">{slots.map((slot, index) => <p key={slot.id}>
+          <strong>{slot.alias}</strong> {localTime(slot.start)} → {localTime(slots[(index + 1) % slots.length].start)}
+        </p>)}</div>}
+        {expiry > 0 && <p className="caption">Approval cutoff {deadlineTime(expiry)}</p>}
+        <button className="button primary" disabled={!wallet.ready || !slots.length || expiry <= chainTime}>Create proposal</button>
+      </form>}
+  </section>;
+}
+
+function ProposalPanel({ proposal, clinic, wallet }: { proposal: Proposal; clinic: Clinic; wallet: Wallet }) {
+  const mine = proposal.moves.find(move => move.holder === wallet.account?.address);
+  const owner = proposal.moves[0]?.holder === wallet.account?.address;
+  const open = proposal.state === "open";
+  const allApproved = proposal.moves.every(move => move.approved);
+  const [copied, setCopied] = useState("");
+  async function share() {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      setCopied("Proposal link copied.");
+    } catch { setCopied("Copy this page’s address to share it."); }
+  }
+  return <section className="panel">
+    <div className="panel-heading">
+      <div><p className="kicker">EXACT EXCHANGE</p><h2>What each team gets</h2></div>
+      <span className={`tag ${proposal.state === "settled" ? "confirmed" : ""}`}>{proposal.state}</span>
+    </div>
+    {proposal.expiry > 0 && <p className="muted">Approval cutoff {deadlineTime(proposal.expiry)}</p>}
+    {proposal.moves.length ? <div className="moves">
+      {proposal.moves.map(move => <div className={`move ${mine?.holder === move.holder ? "own" : ""}`} key={move.holder}>
+        <div><strong>{move.gives.alias}</strong><small>{mine?.holder === move.holder ? "Your booking" : shortAddress(move.holder)}</small></div>
+        <div><small>Gives · {deskLabel(clinic, move.gives.issuer)}</small><b>{localTime(move.gives.start)}</b></div>
+        <div><small>Receives · {deskLabel(clinic, move.receives.issuer)}</small><b>{localTime(move.receives.start)}</b></div>
+        <span className={`tag ${move.approved ? "confirmed" : ""}`}>{move.approved ? "Approved" : "Waiting"}</span>
+      </div>)}</div> : <p className="muted">This proposal is closed or unavailable. The clinic roster shows the current assignments.</p>}
+    {proposal.state === "stale" && <p className="notice">A booking changed after this proposal was created. Open the roster to see the current assignments.</p>}
+    {!!proposal.moves.length && <div className="button-row">
+      {open && mine && <button type="button" className="button primary" disabled={!wallet.ready}
+        onClick={() => wallet.send("Approve", [clinic.id, proposal.id, !mine.approved], mine.approved ? "Approval withdrawal" : "Exchange approval", clinic.id)}>
+        {mine.approved ? "Withdraw approval" : "Approve this exchange"}
+      </button>}
+      {open && mine && allApproved && <button type="button" className="button primary" disabled={!wallet.ready}
+        onClick={() => wallet.send("Settle", [clinic.id, proposal.id], "Exchange settlement", clinic.id)}>Settle exchange</button>}
+      {open && owner && <button type="button" className="button secondary" disabled={!wallet.ready}
+        onClick={() => wallet.send("Withdraw", [clinic.id, proposal.id], "Proposal withdrawal", clinic.id)}>Withdraw proposal</button>}
+      <button className="button secondary" type="button" onClick={share}>Copy link</button>
+      <span className="caption" role="status">{copied}</span>
+    </div>}
+  </section>;
+}
+
+export function ReceiptPanel({ receipt, footer }: { receipt: Receipt; footer?: ReactNode }) {
+  return <section className="panel receipt">
+    <p className="kicker">CONFIRMED RECEIPT</p><h2>Bookings updated</h2>
+    <p className="muted">{deadlineTime(receipt.time)}</p>
+    <div className="receipt-rows">{receipt.before.map((before, index) => <div key={before.id}>
+      <strong>{localTime(before.start)} WAT</strong>
+      <span>{before.alias} → <b>{receipt.after[index].alias}</b></span>
+    </div>)}</div>
+    {footer || <a href={blockLink(receipt.height)}>Onyx block {receipt.height.toLocaleString()} ↗</a>}
+  </section>;
+}
