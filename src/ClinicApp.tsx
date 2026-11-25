@@ -119,7 +119,8 @@ export function ClinicPage({ id, proposalId, refresh, wallet }: { id: number; pr
             <div className="roster-time">{localTime(item.start)}<small>WAT</small></div>
             <div><strong>{item.alias}</strong><span>{deskLabel(clinic, item.issuer)} · Appointment #{item.id}</span></div>
             <span className={`tag ${item.active ? "confirmed" : ""}`}>{item.active ? "Confirmed" : "Canceled"}</span>
-          </div>)}</div> : <p className="muted">Appointments appear after both desks have accepted the clinic.</p>}
+          </div>)}</div> : <p className="muted">{clinic.accepted ? "Neither desk has issued an appointment yet." :
+            "Appointments appear after both desks have accepted the clinic."}</p>}
         </section>
         {isDesk && <DeskPanel clinic={clinic} roster={roster} wallet={wallet} />}
       </div>

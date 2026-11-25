@@ -78,7 +78,7 @@ export function Replay() {
       <section className="panel replay-story" aria-label="Exchange replay">
         <div className="timeline" aria-label="Replay steps">
           {steps.map((name, index) => <button key={name} type="button" className={index === step ? "current" : ""}
-            aria-label={name} aria-current={index === step ? "step" : undefined} onClick={() => setStep(index)}>{index + 1}</button>)}
+            aria-label={`${index + 1}. ${name}`} aria-current={index === step ? "step" : undefined} onClick={() => setStep(index)}>{index + 1}</button>)}
         </div>
         <div className="replay-description" aria-live="polite">
           <h2>{headings[step]}</h2><p>{explanations[step]}</p>
