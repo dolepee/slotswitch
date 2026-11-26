@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { GNOWEB, blockLink, shortAddress } from "./chain.ts";
+import { GNOWEB, NETWORK, blockLink, shortAddress } from "./chain.ts";
 import { ClinicPage, NewClinic, clinicHref, proposalHref } from "./ClinicApp.tsx";
 import { Replay } from "./Replay.tsx";
 import { useWallet } from "./wallet.ts";
@@ -10,50 +10,57 @@ const safeId = (value: string | undefined) =>
   value && /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : undefined;
 
 function Mark() {
-  return <span className="mark" aria-hidden="true"><span>↔</span></span>;
+  return <span className="mark" aria-hidden="true"><i /><i /></span>;
 }
 
+const exampleBookings = [
+  { team: "A", desk: "Desk A", current: "10:00", requested: "10:15" },
+  { team: "B", desk: "Desk B", current: "10:15", requested: "10:30" },
+  { team: "C", desk: "Desk A", current: "10:30", requested: "10:00" },
+];
+
 function Home() {
-  return <>
-    <section className="hero" aria-labelledby="hero-title">
-      <div className="hero-copy">
-        <p className="kicker">FOR MENTOR CLINICS</p>
-        <h1 id="hero-title">A shared roster.<br /><em>Room to swap.</em></h1>
-        <p className="hero-lead">Move mentor appointments across two desks. Every team approves its new time, and both desks see the same confirmed roster.</p>
-        <div className="button-row">
-          <a className="button primary" href="/demo">See a three-way swap <span aria-hidden="true">→</span></a>
-          <a className="button secondary" href="#clinic-access">Open a clinic</a>
-        </div>
+  const [clinicError, setClinicError] = useState("");
+  return <div className="hero">
+    <div className="hero-copy">
+      <h1>Swap mentor<br className="hero-break" /> <em>appointments.</em></h1>
+      <p className="hero-lead">Trade time slots across two mentor desks. Every team approves its new booking, and both desks see the same updated roster.</p>
+      <section className="access" id="clinic-access" aria-labelledby="access-title">
+        <h2 id="access-title">Find your appointment</h2>
+        <p className="muted" id="clinic-help">Enter the clinic number your desk shared.</p>
+        <form className="access-form" onSubmit={event => {
+          event.preventDefault();
+          const id = safeId(String(new FormData(event.currentTarget).get("clinic")));
+          if (id) window.location.assign(clinicHref(id));
+          else setClinicError("Enter a valid clinic number.");
+        }}>
+          <label>Clinic number<input type="number" min="1" name="clinic" required placeholder="e.g. 2"
+            aria-invalid={Boolean(clinicError) || undefined}
+            aria-describedby={clinicError ? "clinic-help clinic-error" : "clinic-help"}
+            onChange={() => setClinicError("")} /></label>
+          <button className="button primary">Open clinic <span aria-hidden="true">→</span></button>
+          {clinicError && <p className="form-message" role="status" id="clinic-error">{clinicError}</p>}
+        </form>
+        <div className="access-desk"><span>Running a mentor desk?</span><a className="text-action" href="/new">Create a clinic <span aria-hidden="true">→</span></a></div>
+      </section>
+    </div>
+    <section className="hero-board" aria-labelledby="example-title">
+      <div className="board-head">
+        <h2 id="example-title">A three‑team exchange</h2>
+        <span className="board-example">Example</span>
       </div>
-      <div className="hero-board">
-        <div className="board-head"><span className="kicker">MENTOR APPOINTMENTS</span><span className="board-mark" aria-hidden="true">↔</span></div>
-        <h2>When three teams need to move</h2>
-        <div className="board-columns"><span>TEAM</span><span>CURRENT</span><span aria-hidden="true"></span><span>REQUESTED</span></div>
-        {[
-          ["A", "10:00", "10:15"],
-          ["B", "10:15", "10:30"],
-          ["C", "10:30", "10:00"],
-        ].map(([team, from, to]) => <div className="board-line" key={team}>
-          <span className="board-team"><i aria-hidden="true">{team}</i> Team {team}</span>
-          <span>{from}</span><span aria-label="to">→</span><strong>{to}</strong>
-        </div>)}
-        <p className="board-note"><span aria-hidden="true">✓</span> Each team approves before any booking moves.</p>
-      </div>
+      <p className="board-description">Three teams need different times. One exchange moves all their bookings together.</p>
+      <table className="board-table" aria-label="Example booking changes in WAT">
+        <thead><tr><th scope="col">Team</th><th scope="col">Current</th><th scope="col">Requested</th></tr></thead>
+        <tbody>{exampleBookings.map(({ team, desk, current, requested }) => <tr key={team}>
+          <th scope="row"><span className="board-team">Team {team}</span><small>{desk}</small></th>
+          <td><time>{current}</time></td>
+          <td><span className="board-time"><span aria-hidden="true">→</span><time>{requested}</time></span></td>
+        </tr>)}</tbody>
+      </table>
+      <p className="board-note">Bookings move after every team approves.</p>
     </section>
-    <section className="access panel" id="clinic-access">
-      <div><p className="kicker">CLINIC ACCESS</p><h2>Find your appointment</h2>
-        <p className="muted">Use the clinic number your desk shared with you.</p></div>
-      <form className="access-form" onSubmit={event => {
-        event.preventDefault();
-        const id = safeId(String(new FormData(event.currentTarget).get("clinic")));
-        if (id) window.location.assign(clinicHref(id));
-      }}>
-        <label>Clinic number<input type="number" min="1" name="clinic" required placeholder="e.g. 2" /></label>
-        <button className="button primary">Open clinic</button>
-      </form>
-      <a className="text-action" href="/new">Create a clinic →</a>
-    </section>
-  </>;
+  </div>;
 }
 
 function App() {
@@ -75,12 +82,15 @@ function App() {
       <div className="frame bar">
         <a className="wordmark" href="/" aria-label="SlotSwitch home"><Mark /> SlotSwitch</a>
         <nav aria-label="Main navigation">
-          <a href="/#clinic-access" aria-current={isClinic || create ? "page" : undefined}>Clinic</a>
-          <a href="/demo" aria-current={replay ? "page" : undefined}>Replay</a>
+          <a href="/#clinic-access" aria-current={isClinic ? "page" : undefined}>Find a clinic</a>
+          <a href="/new" aria-current={create ? "page" : undefined}>Create clinic</a>
         </nav>
         <div className="wallet-area">
-          <span className="network" title="Gno test network"><span aria-hidden="true"></span> Onyx testnet</span>
-          <button className="button secondary wallet-button" type="button" onClick={wallet.connect} disabled={wallet.busy}>
+          <span className={`network${wallet.account && wallet.account.chainId !== NETWORK ? " wrong-network" : ""}`} title="Onyx testnet">
+            <i aria-hidden="true" /> Onyx <span>testnet</span>
+          </span>
+          <button className="button secondary wallet-button" type="button" onClick={wallet.connect} disabled={wallet.busy}
+            title={wallet.account ? "Reconnect Adena" : undefined}>
             {wallet.account ? shortAddress(wallet.account.address) : "Connect Adena"}
           </button>
         </div>
@@ -102,8 +112,8 @@ function App() {
     </main>
     <footer className="frame site-footer">
       <a className="wordmark" href="/"><Mark /> SlotSwitch</a>
-      <span>Appointment exchanges on Gno</span>
-      <a href={GNOWEB}>View realm on Onyx ↗</a>
+      <nav aria-label="Footer navigation"><a href="/demo" aria-current={replay ? "page" : undefined}>Replay</a>
+        <a href={GNOWEB}>View realm on Onyx <span aria-hidden="true">↗</span></a></nav>
     </footer>
   </>;
 }

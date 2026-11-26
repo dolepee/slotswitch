@@ -51,8 +51,12 @@ export function NewClinic({ wallet }: { wallet: Wallet }) {
         </div>
         <label>Exchange cutoff<input type="datetime-local" name="cutoff" required /></label>
         {message && <p id="create-message" role="status" className="form-message">{message}</p>}
-        <button className="button primary" disabled={!wallet.ready}>Create draft</button>
-        {!wallet.ready && <p className="caption">Connect an Onyx wallet to create a clinic.</p>}
+        <div className="button-row clinic-setup-connect">
+          <button className="button primary" disabled={!wallet.ready}>Create draft</button>
+          {wallet.account?.chainId !== NETWORK && <button className="button secondary" type="button" onClick={wallet.connect} disabled={wallet.busy}>
+            {wallet.account ? "Reconnect Adena on Onyx" : "Connect Adena to create"}
+          </button>}
+        </div>
       </form>}
   </section>;
 }
@@ -60,6 +64,7 @@ export function NewClinic({ wallet }: { wallet: Wallet }) {
 export function ClinicPage({ id, proposalId, refresh, wallet }: { id: number; proposalId?: number; refresh: number; wallet: Wallet }) {
   const [data, setData] = useState<ClinicData>();
   const [error, setError] = useState("");
+  const [copied, setCopied] = useState("");
   useEffect(() => {
     let alive = true;
     async function read() {
@@ -84,10 +89,28 @@ export function ClinicPage({ id, proposalId, refresh, wallet }: { id: number; pr
     {error && <a className="button secondary" href="/demo">Open the exchange replay →</a>}
   </section>;
   const { clinic, roster, chainTime, proposal, receipt } = data;
+  const appointments = [...roster].sort((left, right) => left.start - right.start || left.id - right.id);
   const address = wallet.account?.address;
   const myBooking = roster.find(item => item.active && item.holder === address);
   const isDesk = Boolean(address && clinic.issuers.includes(address));
+  const isFirstDesk = address === clinic.issuers[0];
   const exchangeClosed = chainTime >= clinic.cutoff;
+  const teamFirst = clinic.accepted && !isDesk;
+  const teamActions = <aside className="clinic-team-actions">
+    <Booking booking={myBooking} wallet={wallet} clinic={clinic} />
+    {clinic.accepted && <ClinicExchanges key={`${clinic.id}:${wallet.account?.chainId}:${address}`}
+      clinic={clinic} booking={myBooking} roster={roster} chainTime={chainTime} wallet={wallet}
+      refresh={refresh} canCompose={!exchangeClosed && !error} />}
+    {myBooking && exchangeClosed && <p className="notice">The exchange window has closed. Your confirmed appointment is shown above.</p>}
+    {clinic.accepted && <OpenProposal clinicId={clinic.id} />}
+  </aside>;
+
+  async function copyClinicLink() {
+    try {
+      await navigator.clipboard.writeText(new URL(clinicHref(id), location.origin).href);
+      setCopied("Clinic link copied.");
+    } catch { setCopied("Copy this page’s address to share the clinic."); }
+  }
 
   return <>
     <div className="page-head">
@@ -104,18 +127,29 @@ export function ClinicPage({ id, proposalId, refresh, wallet }: { id: number; pr
     {error && <p className="notice" role="status">{error} Showing the last confirmed view.</p>}
     {proposal ? <div className="clinic-grid">
       <ProposalPanel proposal={proposal} clinic={clinic} roster={roster} wallet={wallet} hasFreshRead={!error} />
-      <div>{receipt ? <ReceiptPanel receipt={receipt} /> : <Booking booking={myBooking} wallet={wallet} clinic={clinic} />}</div>
-    </div> : <div className="clinic-grid">
-      <div>
-        {!clinic.accepted && <section className="panel draft">
-          <p className="kicker">DRAFT REVISION {clinic.revision}</p><h2>Waiting for the second desk</h2>
-          <p className="muted">The second desk reviews and accepts this exact team list and schedule.</p>
-          <ul>{clinic.teams.map(team => <li key={team.address}>{team.alias} <code>{shortAddress(team.address)}</code></li>)}</ul>
+      <div>{receipt ? <ReceiptPanel receipt={receipt} /> : <Booking booking={myBooking} wallet={wallet} clinic={clinic}
+        showConnect={proposal.state !== "open"} />}</div>
+    </div> : <div className={`clinic-grid${teamFirst ? " clinic-team-view" : ""}`}>
+      {teamFirst && teamActions}
+      <div className="clinic-roster-column">
+        {!clinic.accepted && <section className="panel draft clinic-draft-step">
+          <p className="kicker">DRAFT REVISION {clinic.revision}</p>
+          <h2>{exchangeClosed ? "Clinic draft expired" : clinic.teams.length < 2 ? "Enroll at least two teams" :
+            isDesk && !isFirstDesk ? "Review the clinic draft" : "Waiting for the second desk"}</h2>
+          <p className="muted">{exchangeClosed ? "The exchange cutoff passed before the second desk accepted." :
+            clinic.teams.length < 2 ? "Desk A enrolls the teams before Desk B can accept the draft." :
+              isFirstDesk ? "Send Desk B this link so they can accept the team list and schedule." :
+                "Desk B accepts this team list and schedule before either desk can issue appointments."}</p>
+          {!!clinic.teams.length && <ul>{clinic.teams.map(team => <li key={team.address}>{team.alias} <code>{shortAddress(team.address)}</code></li>)}</ul>}
+          {isFirstDesk && clinic.teams.length >= 2 && !exchangeClosed && <div className="button-row clinic-share">
+            <button className="button secondary" type="button" onClick={copyClinicLink}>Copy clinic link</button>
+            <span className="caption" role="status">{copied}</span>
+          </div>}
         </section>}
         <section className="panel roster" aria-label="Confirmed clinic roster">
           <div className="panel-heading"><div><p className="kicker">SHARED ROSTER</p><h2>Appointments</h2></div>
             <span className="tag">{roster.filter(item => item.active).length} active</span></div>
-          {roster.length ? <div className="roster-list">{roster.map(item => <div className="roster-row" key={item.id}>
+          {appointments.length ? <div className="roster-list">{appointments.map(item => <div className="roster-row" key={item.id}>
             <div className="roster-time">{localTime(item.start)}<small>WAT</small></div>
             <div><strong>{item.alias}</strong><span>{deskLabel(clinic, item.issuer)} · Appointment #{item.id}</span></div>
             <span className={`tag ${item.active ? "confirmed" : ""}`}>{item.active ? "Confirmed" : "Canceled"}</span>
@@ -124,19 +158,14 @@ export function ClinicPage({ id, proposalId, refresh, wallet }: { id: number; pr
         </section>
         {isDesk && <DeskPanel clinic={clinic} roster={roster} wallet={wallet} />}
       </div>
-      <aside>
-        <Booking booking={myBooking} wallet={wallet} clinic={clinic} />
-        {clinic.accepted && <ClinicExchanges key={`${clinic.id}:${wallet.account?.chainId}:${address}`}
-          clinic={clinic} booking={myBooking} roster={roster} chainTime={chainTime} wallet={wallet}
-          refresh={refresh} canCompose={!exchangeClosed && !error} />}
-        {myBooking && exchangeClosed && <p className="notice">The exchange window has closed. Your confirmed appointment is shown above.</p>}
-        {clinic.accepted && <OpenProposal clinicId={clinic.id} />}
-      </aside>
+      {!teamFirst && teamActions}
     </div>}
   </>;
 }
 
-function Booking({ booking, wallet, clinic }: { booking?: Reservation; wallet: Wallet; clinic: Clinic }) {
+function Booking({ booking, wallet, clinic, showConnect = true }: {
+  booking?: Reservation; wallet: Wallet; clinic: Clinic; showConnect?: boolean;
+}) {
   return <section className="panel booking">
     <p className="kicker">YOUR APPOINTMENT</p>
     {booking ? <><h2>{localTime(booking.start)} <small>WAT</small></h2>
@@ -145,7 +174,7 @@ function Booking({ booking, wallet, clinic }: { booking?: Reservation; wallet: W
       <><h2>{wallet.account ? "No booking for this wallet" : "See your booking"}</h2>
         <p className="muted">{wallet.account ? "Both desks see the same confirmed assignments." :
           "Connect the Adena account enrolled in this clinic to see your appointment and approve an exchange."}</p>
-        {!wallet.account && <button type="button" className="button secondary" onClick={wallet.connect} disabled={wallet.busy}>Connect Adena</button>}</>}
+        {showConnect && !wallet.account && <button type="button" className="button secondary" onClick={wallet.connect} disabled={wallet.busy}>Connect Adena</button>}</>}
   </section>;
 }
 
@@ -222,14 +251,17 @@ function ClinicExchanges({ clinic, booking, roster, chainTime, wallet, refresh, 
 }
 
 function OpenProposal({ clinicId }: { clinicId: number }) {
-  return <form className="panel compact form" action={clinicHref(clinicId)} onSubmit={event => {
-    event.preventDefault();
-    const id = Number(new FormData(event.currentTarget).get("proposal"));
-    if (Number.isSafeInteger(id) && id > 0) window.location.assign(proposalHref(clinicId, id));
-  }}>
-    <label>Open proposal number<input name="proposal" type="number" min="1" required placeholder="e.g. 3" /></label>
-    <button className="button secondary">Open proposal</button>
-  </form>;
+  return <details className="panel compact proposal-lookup">
+    <summary>Open a proposal by number</summary>
+    <form className="form" action={clinicHref(clinicId)} onSubmit={event => {
+      event.preventDefault();
+      const id = Number(new FormData(event.currentTarget).get("proposal"));
+      if (Number.isSafeInteger(id) && id > 0) window.location.assign(proposalHref(clinicId, id));
+    }}>
+      <label>Open proposal number<input name="proposal" type="number" min="1" required placeholder="e.g. 3" /></label>
+      <button className="button secondary">Open proposal</button>
+    </form>
+  </details>;
 }
 
 function DeskPanel({ clinic, roster, wallet }: { clinic: Clinic; roster: Reservation[]; wallet: Wallet }) {
@@ -366,8 +398,8 @@ function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead }: {
   const canSign = hasFreshRead && wallet.ready;
   let nextAction = "Connect your team’s Adena wallet to take part.";
   if (wallet.account) {
-    if (!mine) nextAction = "Only the teams listed in this exchange can sign.";
-    else if (wallet.account.chainId !== NETWORK) nextAction = "Switch Adena to Onyx and reconnect to sign.";
+    if (wallet.account.chainId !== NETWORK) nextAction = "Switch Adena to Onyx and reconnect to sign.";
+    else if (!mine) nextAction = "Only the teams listed in this exchange can sign.";
     else if (allApproved) nextAction = "Settle the exchange to update the shared roster.";
     else if (mine.approved) nextAction = "You’ve approved. Share the proposal with the teams that still need to approve.";
     else nextAction = "Check the appointment you give and receive, then approve.";
@@ -396,6 +428,11 @@ function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead }: {
         <p>{nextAction}</p>
       </> : <strong>Signing pauses until the latest Onyx state loads.</strong>}
     </div>}
+    {open && hasFreshRead && wallet.account?.chainId !== NETWORK && <div className="proposal-connect">
+      <button className="button secondary" type="button" onClick={wallet.connect} disabled={wallet.busy}>
+        {wallet.account ? "Reconnect Adena on Onyx" : "Connect Adena to review"}
+      </button>
+    </div>}
     {proposal.state === "stale" && <div className="notice proposal-status" role="status">
       <strong>An appointment changed</strong>
       <p>This exchange is closed. Review the current roster before creating a fresh proposal.</p>
@@ -409,8 +446,13 @@ function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead }: {
     {proposal.moves.length ? <div className="moves">
       {proposal.moves.map(move => <div className={`move ${mine?.holder === move.holder ? "own" : ""}`} key={move.holder}>
         <div><strong>{move.gives.alias}</strong><small>{mine?.holder === move.holder ? "Your booking" : shortAddress(move.holder)}</small></div>
-        <div><small>{mine?.holder === move.holder ? "You give" : "Gives"} · {deskLabel(clinic, move.gives.issuer)}</small><b>{localTime(move.gives.start)}</b></div>
-        <div><small>{mine?.holder === move.holder ? "You receive" : "Receives"} · {deskLabel(clinic, move.receives.issuer)}</small><b>{localTime(move.receives.start)}</b></div>
+        <div className="proposal-move-times">
+          <div><small className="proposal-move-label">{open ? "Current" : "Original"} · {deskLabel(clinic, move.gives.issuer)}</small>
+            <b>{localTime(move.gives.start)} WAT</b></div>
+          <span aria-hidden="true">→</span>
+          <div><small className="proposal-move-label">{proposal.state === "settled" ? "Confirmed" : "Proposed"} · {deskLabel(clinic, move.receives.issuer)}</small>
+            <b>{localTime(move.receives.start)} WAT</b></div>
+        </div>
         <span className={`tag ${move.approved ? "confirmed" : ""}`}>{move.approved ? "Approved" : "Waiting"}</span>
       </div>)}</div> : <p className="muted">This proposal is closed or unavailable. The clinic roster shows the current assignments.</p>}
     {!!proposal.moves.length && <div className="button-row">
