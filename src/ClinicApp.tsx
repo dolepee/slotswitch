@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { GNOWEB, NETWORK, blockLink, deadlineTime, localTime, readClinic, readProposal, readReceipt, readRoster, readTip, shortAddress } from "./chain.ts";
 import type { Clinic, Proposal, Receipt, Reservation } from "./chain.ts";
-import { addressPattern } from "./wallet.ts";
+import { addressPattern, lastProposal, proposalStoragePrefix } from "./wallet.ts";
 import type { Wallet } from "./wallet.ts";
 
 type ClinicData = { clinic: Clinic; roster: Reservation[]; chainTime: number; proposal?: Proposal; receipt?: Receipt };
@@ -126,9 +126,9 @@ export function ClinicPage({ id, proposalId, refresh, wallet }: { id: number; pr
       </div>
       <aside>
         <Booking booking={myBooking} wallet={wallet} clinic={clinic} />
-        {myBooking && clinic.accepted && !exchangeClosed && !error &&
-          <Composer key={`${myBooking.holder}:${myBooking.id}:${myBooking.revision}`}
-            clinic={clinic} booking={myBooking} roster={roster} chainTime={chainTime} wallet={wallet} />}
+        {clinic.accepted && <ClinicExchanges key={`${clinic.id}:${wallet.account?.chainId}:${address}`}
+          clinic={clinic} booking={myBooking} roster={roster} chainTime={chainTime} wallet={wallet}
+          refresh={refresh} canCompose={!exchangeClosed && !error} />}
         {myBooking && exchangeClosed && <p className="notice">The exchange window has closed. Your confirmed appointment is shown above.</p>}
         {clinic.accepted && <OpenProposal clinicId={clinic.id} />}
       </aside>
@@ -147,6 +147,78 @@ function Booking({ booking, wallet, clinic }: { booking?: Reservation; wallet: W
           "Connect the Adena account enrolled in this clinic to see your appointment and approve an exchange."}</p>
         {!wallet.account && <button type="button" className="button secondary" onClick={wallet.connect} disabled={wallet.busy}>Connect Adena</button>}</>}
   </section>;
+}
+
+type SavedProposal = { id: number; state: "checking" | "open" | "unavailable" | "terminal" };
+
+function ClinicExchanges({ clinic, booking, roster, chainTime, wallet, refresh, canCompose }: {
+  clinic: Clinic; booking?: Reservation; roster: Reservation[]; chainTime: number;
+  wallet: Wallet; refresh: number; canCompose: boolean;
+}) {
+  const account = wallet.account?.chainId === NETWORK ? wallet.account.address : undefined;
+  const clinicId = clinic.id;
+  const [saved, setSaved] = useState<SavedProposal | undefined>(() => {
+    const id = account ? lastProposal(account, clinicId) : undefined;
+    return id === undefined ? undefined : { id, state: "checking" };
+  });
+  const creation = wallet.creation?.kind === "proposal" && wallet.creation.clinic === clinicId ? wallet.creation : undefined;
+
+  useEffect(() => {
+    if (!account) return;
+    const owner = account;
+    let active = true;
+    let request = 0;
+    const prefix = proposalStoragePrefix(owner, clinicId);
+
+    async function readSaved() {
+      const sequence = ++request;
+      const id = lastProposal(owner, clinicId);
+      if (id === undefined) { setSaved(undefined); return; }
+      setSaved(previous => previous?.id === id ? previous : { id, state: "checking" });
+      try {
+        const proposal = await readProposal(clinicId, id);
+        if (!active || sequence !== request) return;
+        if (proposal.clinic !== clinicId || proposal.id !== id) throw new Error("Unexpected proposal.");
+        if (proposal.state === "open" && proposal.moves[0]?.holder === owner) {
+          setSaved({ id, state: "open" });
+        } else if (["settled", "stale", "expired", "closed"].includes(proposal.state) ||
+          (proposal.state === "open" && proposal.moves[0])) {
+          setSaved({ id, state: "terminal" });
+        } else {
+          setSaved({ id, state: "unavailable" });
+        }
+      } catch {
+        if (active && sequence === request) setSaved({ id, state: "unavailable" });
+      }
+    }
+
+    function onStorage(event: StorageEvent) {
+      if (event.key === null || event.key.startsWith(prefix)) void readSaved();
+    }
+    void readSaved();
+    const poll = window.setInterval(readSaved, 15000);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      active = false;
+      window.clearInterval(poll);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [account, clinicId, refresh]);
+
+  return <>
+    {saved && saved.state !== "terminal" && !creation && <section className="panel compact">
+      <h2>Your exchange proposal</h2>
+      {saved.state === "checking" ? <p className="muted" role="status">Checking proposal #{saved.id} on Onyx.</p> : <>
+        <p className="muted">{saved.state === "open" ? "Review approvals, share the link, or withdraw this proposal." :
+          "Onyx could not load the status of your saved proposal."}</p>
+        <a className="button secondary" href={proposalHref(clinicId, saved.id)}>{saved.state === "open" ?
+          `Open your proposal #${saved.id}` : `Check saved proposal #${saved.id}`}</a>
+      </>}
+    </section>}
+    {booking && canCompose && !creation && saved?.state !== "open" && saved?.state !== "checking" &&
+      <Composer key={`${booking.holder}:${booking.id}:${booking.revision}`}
+        clinic={clinic} booking={booking} roster={roster} chainTime={chainTime} wallet={wallet} />}
+  </>;
 }
 
 function OpenProposal({ clinicId }: { clinicId: number }) {
@@ -220,7 +292,6 @@ function Composer({ clinic, booking, roster, chainTime, wallet }: {
   const [size, setSize] = useState(2);
   const [secondChoice, setSecondChoice] = useState<Reservation>();
   const [thirdChoice, setThirdChoice] = useState<Reservation>();
-  if (wallet.creation?.kind === "proposal" && wallet.creation.clinic === clinic.id) return null;
   const candidates = roster.filter(item => item.active && item.id !== booking.id);
   const choiceIsCurrent = (choice: Reservation) => candidates.some(slot =>
     slot.id === choice.id && slot.revision === choice.revision && slot.holder === choice.holder);

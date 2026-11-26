@@ -24,6 +24,33 @@ type Creation = { kind: "clinic"; id: number; account: string } |
   { kind: "proposal"; id: number; clinic: number; account: string };
 const validID = (id: number | undefined): id is number => id !== undefined && Number.isSafeInteger(id) && id > 0;
 
+export function proposalStoragePrefix(account: string, clinic: number) {
+  return `slotswitch-proposal:${NETWORK}:${REALM}:${account}:${clinic}:`;
+}
+
+export function lastProposal(account: string, clinic: number) {
+  const prefix = proposalStoragePrefix(account, clinic);
+  try {
+    let latest: number | undefined;
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(prefix)) continue;
+      const id = Number(key.slice(prefix.length));
+      if (validID(id) && (latest === undefined || id > latest)) latest = id;
+    }
+    return latest;
+  } catch { return undefined; }
+}
+
+function rememberProposal({ account, clinic, id }: Extract<Creation, { kind: "proposal" }>) {
+  const prefix = proposalStoragePrefix(account, clinic);
+  try {
+    const previous = lastProposal(account, clinic);
+    if (previous !== undefined && previous >= id) return;
+    localStorage.setItem(prefix + id, "confirmed");
+    if (previous !== undefined) localStorage.removeItem(prefix + previous);
+  } catch { /* The one-time confirmation link is still available. */ }
+}
+
 function wallet() {
   if (!window.adena) throw new Error("Open SlotSwitch in a browser with the Adena extension.");
   return window.adena;
@@ -69,6 +96,7 @@ export function useWallet(onConfirmed: () => void) {
   const [message, setMessage] = useState<Message>();
 
   function clearCreation() {
+    if (creation?.kind === "proposal") rememberProposal(creation);
     remember(creationKey, null);
     setCreation(null);
   }
@@ -114,6 +142,7 @@ export function useWallet(onConfirmed: () => void) {
           const created: Creation | undefined = kind === "clinic" ? { kind, id, account: tx.account } :
             kind === "proposal" && validID(tx.clinic) ? { kind, id, clinic: tx.clinic, account: tx.account } : undefined;
           if (created) {
+            if (created.kind === "proposal") rememberProposal(created);
             remember(creationKey, created);
             setCreation(created);
           }
