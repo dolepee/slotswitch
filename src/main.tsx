@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { GNOWEB, NETWORK, blockLink, shortAddress } from "./chain.ts";
 import { ClinicPage, NewClinic, clinicHref, proposalHref } from "./ClinicApp.tsx";
+import { ExchangeMap } from "./ExchangeMap.tsx";
 import { Replay } from "./Replay.tsx";
 import { useWallet } from "./wallet.ts";
 import "./style.css";
@@ -13,53 +14,32 @@ function Mark() {
   return <span className="mark" aria-hidden="true"><i /><i /></span>;
 }
 
-const exampleBookings = [
-  { team: "A", desk: "Desk A", current: "10:00", requested: "10:15" },
-  { team: "B", desk: "Desk B", current: "10:15", requested: "10:30" },
-  { team: "C", desk: "Desk A", current: "10:30", requested: "10:00" },
-];
-
 function Home() {
   const [clinicError, setClinicError] = useState("");
   return <div className="hero">
-    <div className="hero-copy">
-      <h1>Swap mentor<br className="hero-break" /> <em>appointments.</em></h1>
-      <p className="hero-lead">Trade time slots across two mentor desks. Every team approves its new booking, and both desks see the same updated roster.</p>
-      <section className="access" id="clinic-access" aria-labelledby="access-title">
-        <h2 id="access-title">Find your appointment</h2>
-        <p className="muted" id="clinic-help">Enter the clinic number your desk shared.</p>
-        <form className="access-form" onSubmit={event => {
-          event.preventDefault();
-          const id = safeId(String(new FormData(event.currentTarget).get("clinic")));
-          if (id) window.location.assign(clinicHref(id));
-          else setClinicError("Enter a valid clinic number.");
-        }}>
-          <label>Clinic number<input type="number" min="1" name="clinic" required placeholder="e.g. 2"
-            aria-invalid={Boolean(clinicError) || undefined}
-            aria-describedby={clinicError ? "clinic-help clinic-error" : "clinic-help"}
-            onChange={() => setClinicError("")} /></label>
-          <button className="button primary">Open clinic <span aria-hidden="true">→</span></button>
-          {clinicError && <p className="form-message" role="status" id="clinic-error">{clinicError}</p>}
-        </form>
-        <div className="access-desk"><span>Running a mentor desk?</span><a className="text-action" href="/new">Create a clinic <span aria-hidden="true">→</span></a></div>
-      </section>
+    <div className="hero-intro">
+      <h1>Swap slots. <span>Stay in sync.</span></h1>
+      <p className="hero-lead">Trade mentor appointments across two desks. Each team approves its new time, and both desks see the same confirmed roster.</p>
     </div>
-    <section className="hero-board" aria-labelledby="example-title">
-      <div className="board-head">
-        <h2 id="example-title">A three‑team exchange</h2>
-        <span className="board-example">Example</span>
-      </div>
-      <p className="board-description">Three teams need different times. One exchange moves all their bookings together.</p>
-      <table className="board-table" aria-label="Example booking changes in WAT">
-        <thead><tr><th scope="col">Team</th><th scope="col">Current</th><th scope="col">Requested</th></tr></thead>
-        <tbody>{exampleBookings.map(({ team, desk, current, requested }) => <tr key={team}>
-          <th scope="row"><span className="board-team">Team {team}</span><small>{desk}</small></th>
-          <td><time>{current}</time></td>
-          <td><span className="board-time"><span aria-hidden="true">→</span><time>{requested}</time></span></td>
-        </tr>)}</tbody>
-      </table>
-      <p className="board-note">Bookings move after every team approves.</p>
+    <section className="access" id="clinic-access" aria-labelledby="access-title">
+      <h2 id="access-title">Find your appointment</h2>
+      <p className="muted" id="clinic-help">Enter the clinic number your desk shared.</p>
+      <form className="access-form" onSubmit={event => {
+        event.preventDefault();
+        const id = safeId(String(new FormData(event.currentTarget).get("clinic")));
+        if (id) window.location.assign(clinicHref(id));
+        else setClinicError("Enter a valid clinic number.");
+      }}>
+        <label>Clinic number<input type="number" min="1" name="clinic" required placeholder="e.g. 2"
+          aria-invalid={Boolean(clinicError) || undefined}
+          aria-describedby={clinicError ? "clinic-help clinic-error" : "clinic-help"}
+          onChange={() => setClinicError("")} /></label>
+        <button className="button primary">Open clinic <span aria-hidden="true">→</span></button>
+        {clinicError && <p className="form-message" role="status" id="clinic-error">{clinicError}</p>}
+      </form>
+      <div className="access-desk"><span>Running a mentor desk?</span><a className="text-action" href="/new">Create a clinic <span aria-hidden="true">→</span></a></div>
     </section>
+    <ExchangeMap />
   </div>;
 }
 
