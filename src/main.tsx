@@ -85,6 +85,7 @@ function App() {
     <main className="frame main" id="main">
       {(wallet.message || wallet.pending) && <div className={"notice wallet-status" + (wallet.message?.error ? " error" : "")} role="status">
         <span>{wallet.message?.text || "There is a pending transaction in this tab."}{" "}
+          {wallet.message?.installAdena && <a href="https://docs.adena.app/user-guide/download" target="_blank" rel="noreferrer">Install Adena</a>}
           {wallet.message?.ref && <a href={blockLink(wallet.message.ref.height)} target="_blank" rel="noreferrer">Inspect block ↗</a>}</span>
         {wallet.pending && <button className="button secondary" type="button" disabled={wallet.busy} onClick={wallet.refreshPending}>Check confirmation</button>}
       </div>}

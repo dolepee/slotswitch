@@ -41,7 +41,7 @@ function remember(value: PendingTx | null) {
   } catch { /* The current tab still tracks the action. */ }
 }
 
-interface Message { text: string; ref?: TxRef; error?: boolean }
+interface Message { text: string; ref?: TxRef; error?: boolean; installAdena?: boolean }
 type Confirmed = { ref: TxRef; returnID?: number };
 
 export function useWallet(onConfirmed: () => void) {
@@ -51,6 +51,11 @@ export function useWallet(onConfirmed: () => void) {
   const [message, setMessage] = useState<Message>();
 
   async function connect() {
+    if (!window.adena) {
+      setMessage({ text: "After installing Adena, reload SlotSwitch and connect your Onyx test account.",
+        error: true, installAdena: true });
+      return;
+    }
     setBusy(true);
     setMessage(undefined);
     try {
