@@ -15,6 +15,11 @@ declare global { interface Window { adena?: Adena } }
 
 export const addressPattern = /^g1[02-9ac-hj-np-z]{38}$/;
 const sessionKey = "slotswitch-onyx-pending-v1";
+const creationKey = "slotswitch-onyx-creation-v1";
+
+type Creation = { kind: "clinic"; id: number; account: string } |
+  { kind: "proposal"; id: number; clinic: number; account: string };
+const validID = (id: number | undefined): id is number => id !== undefined && Number.isSafeInteger(id) && id > 0;
 
 function wallet() {
   if (!window.adena) throw new Error("Open SlotSwitch in a browser with the Adena extension.");
@@ -34,10 +39,19 @@ function readPending(): PendingTx | null {
   catch { return null; }
 }
 
-function remember(value: PendingTx | null) {
+function readCreation(): Creation | null {
   try {
-    if (value) sessionStorage.setItem(sessionKey, JSON.stringify(value));
-    else sessionStorage.removeItem(sessionKey);
+    const value: Creation | null = JSON.parse(sessionStorage.getItem(creationKey) || "null");
+    if (!value || !validID(value.id) || !addressPattern.test(value.account)) return null;
+    if (value.kind === "clinic" || (value.kind === "proposal" && validID(value.clinic))) return value;
+  } catch { /* The current tab can still track a new creation. */ }
+  return null;
+}
+
+function remember(key: string, value: PendingTx | Creation | null) {
+  try {
+    if (value) sessionStorage.setItem(key, JSON.stringify(value));
+    else sessionStorage.removeItem(key);
   } catch { /* The current tab still tracks the action. */ }
 }
 
@@ -47,8 +61,14 @@ type Confirmed = { ref: TxRef; returnID?: number };
 export function useWallet(onConfirmed: () => void) {
   const [account, setAccount] = useState<Account>();
   const [pending, setPending] = useState<PendingTx | null>(readPending);
+  const [creation, setCreation] = useState<Creation | null>(readCreation);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message>();
+
+  function clearCreation() {
+    remember(creationKey, null);
+    setCreation(null);
+  }
 
   async function connect() {
     if (!window.adena) {
@@ -82,7 +102,19 @@ export function useWallet(onConfirmed: () => void) {
     for (let attempt = 0; attempt < retries; attempt++) {
       const response = await findResult(tx).catch(() => null);
       if (response) {
-        remember(null);
+        const id = response.returnID;
+        // Pending confirmations created before this metadata was added still recover their link.
+        const kind = tx.creation ?? (tx.action === "Clinic draft" ? "clinic" :
+          tx.action === "Exchange proposal" ? "proposal" : undefined);
+        if (!response.error && validID(id)) {
+          const created: Creation | undefined = kind === "clinic" ? { kind, id, account: tx.account } :
+            kind === "proposal" && validID(tx.clinic) ? { kind, id, clinic: tx.clinic, account: tx.account } : undefined;
+          if (created) {
+            remember(creationKey, created);
+            setCreation(created);
+          }
+        }
+        remember(sessionKey, null);
         setPending(null);
         setMessage({ text: response.error || `${tx.action} confirmed in block ${response.ref.height.toLocaleString()}.`,
           ref: response.ref, error: Boolean(response.error) });
@@ -123,8 +155,10 @@ export function useWallet(onConfirmed: () => void) {
       if (!reply.data?.hash) throw new ChainError("Adena returned no transaction hash. Refresh the state before retrying.");
       const lastTip = await readTip().catch(() => tip);
       const tx: PendingTx = { hash: normalHash(reply.data.hash), start: Math.max(tip.height, lastTip.height - 6),
-        hint: Number(reply.data.height) || undefined, account: active.address, action, clinic };
-      remember(tx);
+        hint: Number(reply.data.height) || undefined, account: active.address, action, clinic,
+        creation: func === "Create" ? "clinic" : func === "Propose" ? "proposal" : undefined };
+      remember(sessionKey, tx);
+      if (tx.creation) clearCreation();
       setPending(tx);
       setMessage({ text: "Transaction submitted. Waiting for Onyx confirmation." });
       return await resolve(tx, 6);
@@ -137,7 +171,9 @@ export function useWallet(onConfirmed: () => void) {
     }
   }
 
-  return { account, busy, pending, message, connect, send, refreshPending, ready: account?.chainId === NETWORK && !busy && !pending };
+  const confirmedCreation = !account || account.address === creation?.account ? creation : null;
+  return { account, busy, pending, creation: confirmedCreation, clearCreation, message, connect, send, refreshPending,
+    ready: account?.chainId === NETWORK && !busy && !pending };
 }
 
 export type Wallet = ReturnType<typeof useWallet>;

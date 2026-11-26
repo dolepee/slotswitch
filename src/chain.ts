@@ -176,7 +176,15 @@ export async function readTip(): Promise<Tip> {
 }
 
 export interface TxRef { height: number; hash: string }
-export interface PendingTx { hash: string; start: number; hint?: number; account: string; action: string; clinic?: number }
+export interface PendingTx {
+  hash: string;
+  start: number;
+  hint?: number;
+  account: string;
+  action: string;
+  clinic?: number;
+  creation?: "clinic" | "proposal";
+}
 export const blockLink = (height: number) => `${RPC}/block?height=${height}`;
 export const resultLink = (height: number) => `${RPC}/block_results?height=${height}`;
 

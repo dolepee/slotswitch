@@ -14,7 +14,6 @@ const deskLabel = (clinic: Clinic, issuer: string) => issuer === clinic.issuers[
 
 export function NewClinic({ wallet }: { wallet: Wallet }) {
   const [message, setMessage] = useState("");
-  const [created, setCreated] = useState<number>();
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage("");
@@ -37,14 +36,13 @@ export function NewClinic({ wallet }: { wallet: Wallet }) {
       return;
     }
     const result = await wallet.send("Create", [address, start, end, cutoff], "Clinic draft");
-    if (result?.returnID) setCreated(result.returnID);
-    else if (result) setMessage("Draft confirmed. Open its clinic number from the transaction result.");
+    if (result && !result.returnID) setMessage("Draft confirmed. Open its clinic number from the transaction result.");
   }
   return <section className="panel narrow">
     <p className="kicker">DESK SETUP</p>
     <h1>Create a clinic</h1>
     <p className="muted">Invite the second desk and set the window for your appointments. Times are in WAT.</p>
-    {created ? <div className="notice"><a href={clinicHref(created)}>Open clinic {created} and enroll teams →</a></div> :
+    {wallet.creation?.kind === "clinic" ? <p className="muted">Open the confirmed clinic to enroll teams.</p> :
       <form className="form" onSubmit={create}>
         <label>Second desk’s Onyx address<input name="desk" required autoComplete="off" placeholder="g1…" aria-describedby={message ? "create-message" : undefined} /></label>
         <div className="form-row">
@@ -219,7 +217,7 @@ function Composer({ clinic, booking, roster, chainTime, wallet }: {
   const [size, setSize] = useState(2);
   const [secondId, setSecondId] = useState("");
   const [thirdId, setThirdId] = useState("");
-  const [created, setCreated] = useState<number>();
+  if (wallet.creation?.kind === "proposal" && wallet.creation.clinic === clinic.id) return null;
   const candidates = roster.filter(item => item.active && item.id !== booking.id);
   const second = candidates.find(item => item.id === Number(secondId));
   const third = size === 3 ? candidates.find(item => item.id === Number(thirdId) && item.id !== second?.id) : undefined;
@@ -228,34 +226,32 @@ function Composer({ clinic, booking, roster, chainTime, wallet }: {
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!second || (size === 3 && !third) || !expiry) return;
-    const result = await wallet.send("Propose", [clinic.id, booking.id, second.id, third?.id ?? 0,
+    await wallet.send("Propose", [clinic.id, booking.id, second.id, third?.id ?? 0,
       booking.revision, second.revision, third?.revision ?? 0, expiry], "Exchange proposal", clinic.id);
-    if (result?.returnID) setCreated(result.returnID);
   }
   return <section className="panel compact">
     <h2>Propose an exchange</h2>
-    {created ? <a className="button primary" href={proposalHref(clinic.id, created)}>Review proposal #{created} →</a> :
-      <form className="form" onSubmit={create}>
-        <fieldset className="choice"><legend>Teams in this exchange</legend>
-          {[2, 3].map(count => <label key={count}>
-            <input type="radio" name="size" checked={size === count} onChange={() => setSize(count)} /> {count} teams
-          </label>)}
-        </fieldset>
-        <label>Your requested time<select required value={secondId} onChange={event => setSecondId(event.target.value)}>
+    <form className="form" onSubmit={create}>
+      <fieldset className="choice"><legend>Teams in this exchange</legend>
+        {[2, 3].map(count => <label key={count}>
+          <input type="radio" name="size" checked={size === count} onChange={() => setSize(count)} /> {count} teams
+        </label>)}
+      </fieldset>
+      <label>Your requested time<select required value={secondId} onChange={event => setSecondId(event.target.value)}>
+        <option value="">Select an appointment</option>
+        {candidates.map(slot => <option key={slot.id} value={slot.id}>{localTime(slot.start)} · {slot.alias}</option>)}
+      </select></label>
+      {size === 3 && <label>Third team’s appointment<select required value={thirdId} onChange={event => setThirdId(event.target.value)}>
           <option value="">Select an appointment</option>
-          {candidates.map(slot => <option key={slot.id} value={slot.id}>{localTime(slot.start)} · {slot.alias}</option>)}
-        </select></label>
-        {size === 3 && <label>Third team’s appointment<select required value={thirdId} onChange={event => setThirdId(event.target.value)}>
-          <option value="">Select an appointment</option>
-          {candidates.filter(slot => slot.id !== second?.id).map(slot =>
-            <option key={slot.id} value={slot.id}>{localTime(slot.start)} · {slot.alias}</option>)}
-        </select></label>}
-        {!!slots.length && <div className="preview-list">{slots.map((slot, index) => <p key={slot.id}>
-          <strong>{slot.alias}</strong> {localTime(slot.start)} → {localTime(slots[(index + 1) % slots.length].start)}
-        </p>)}</div>}
-        {expiry > 0 && <p className="caption">Approval cutoff {deadlineTime(expiry)}</p>}
-        <button className="button primary" disabled={!wallet.ready || !slots.length || expiry <= chainTime}>Create proposal</button>
-      </form>}
+        {candidates.filter(slot => slot.id !== second?.id).map(slot =>
+          <option key={slot.id} value={slot.id}>{localTime(slot.start)} · {slot.alias}</option>)}
+      </select></label>}
+      {!!slots.length && <div className="preview-list">{slots.map((slot, index) => <p key={slot.id}>
+        <strong>{slot.alias}</strong> {localTime(slot.start)} → {localTime(slots[(index + 1) % slots.length].start)}
+      </p>)}</div>}
+      {expiry > 0 && <p className="caption">Approval cutoff {deadlineTime(expiry)}</p>}
+      <button className="button primary" disabled={!wallet.ready || !slots.length || expiry <= chainTime}>Create proposal</button>
+    </form>
   </section>;
 }
 

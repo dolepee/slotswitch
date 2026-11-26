@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { GNOWEB, blockLink, shortAddress } from "./chain.ts";
-import { ClinicPage, NewClinic, clinicHref } from "./ClinicApp.tsx";
+import { ClinicPage, NewClinic, clinicHref, proposalHref } from "./ClinicApp.tsx";
 import { Replay } from "./Replay.tsx";
 import { useWallet } from "./wallet.ts";
 import "./style.css";
@@ -65,6 +65,10 @@ function App() {
   const isClinic = route[0] === "clinic" && clinic && (route.length === 2 || (route.length === 4 && route[2] === "proposal" && proposal));
   const replay = route.length === 1 && route[0] === "demo";
   const create = route.length === 1 && route[0] === "new";
+  const created = wallet.creation;
+  const creationLink = created?.kind === "clinic" && create ? clinicHref(created.id) :
+    created?.kind === "proposal" && isClinic && route.length === 2 && created.clinic === clinic ?
+      proposalHref(created.clinic, created.id) : undefined;
   return <>
     <a className="skip" href="#main">Skip to content</a>
     <header className="site-header">
@@ -83,10 +87,13 @@ function App() {
       </div>
     </header>
     <main className="frame main" id="main">
-      {(wallet.message || wallet.pending) && <div className={"notice wallet-status" + (wallet.message?.error ? " error" : "")} role="status">
-        <span>{wallet.message?.text || "There is a pending transaction in this tab."}{" "}
+      {(wallet.message || wallet.pending || creationLink) && <div className={"notice wallet-status" + (wallet.message?.error ? " error" : "")} role="status">
+        <span>{wallet.message?.text || (creationLink ? "Confirmed on Onyx." : "There is a pending transaction in this tab.")}{" "}
           {wallet.message?.installAdena && <a href="https://docs.adena.app/user-guide/download" target="_blank" rel="noreferrer">Install Adena</a>}
           {wallet.message?.ref && <a href={blockLink(wallet.message.ref.height)} target="_blank" rel="noreferrer">Inspect block ↗</a>}</span>
+        {creationLink && created && <a className="button primary" href={creationLink} onClick={wallet.clearCreation}>
+          {created.kind === "clinic" ? `Open clinic #${created.id}` : `Review and share proposal #${created.id}`}
+        </a>}
         {wallet.pending && <button className="button secondary" type="button" disabled={wallet.busy} onClick={wallet.refreshPending}>Check confirmation</button>}
       </div>}
       {!route.length ? <Home /> : replay ? <Replay /> : create ? <NewClinic wallet={wallet} /> : isClinic && clinic ?
