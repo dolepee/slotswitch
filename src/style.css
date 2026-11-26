@@ -118,6 +118,8 @@ input[type=radio] { margin: 0; accent-color: var(--green); }
 .move { display: grid; grid-template-columns: 1fr .9fr .9fr auto; gap: 9px; align-items: center; border-bottom: 1px solid var(--line); padding: 11px 6px; }
 .move.own { background: #eef4e9; }
 .move b { font-variant-numeric: tabular-nums; }
+.proposal-status p { margin: 4px 0 0; }
+.proposal-status ul { margin: 6px 0 0; padding-inline-start: 18px; }
 .receipt-rows { margin-block: 13px; }
 .receipt-rows > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
 .receipt-rows > div + div { border-top: 1px solid #d0daca; margin-top: 6px; padding-top: 6px; }

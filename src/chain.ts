@@ -229,7 +229,7 @@ export function walletError(raw: string) {
   const reasons: [RegExp, string][] = [
     [/all holders must approve/i, "Every team must approve this proposal before it can settle."],
     [/draft changed/i, "The clinic draft changed. Review the latest version and try again."],
-    [/slot changed|proposal is stale/i, "A booking changed. Your current booking is safe. Create a fresh proposal."],
+    [/slot changed|proposal is stale/i, "A booking changed. Review the current roster before creating a fresh proposal."],
     [/expired|invalid expiry/i, "The approval deadline passed or is outside this clinic’s window."],
     [/insufficient|deposit/i, "This wallet needs more Onyx faucet funds for fees and storage."],
     [/rejected|denied|cancelled|canceled/i, "Adena declined the request. You can try again."],

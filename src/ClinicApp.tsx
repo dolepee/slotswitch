@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { GNOWEB, blockLink, deadlineTime, localTime, readClinic, readProposal, readReceipt, readRoster, readTip, shortAddress } from "./chain.ts";
+import { GNOWEB, NETWORK, blockLink, deadlineTime, localTime, readClinic, readProposal, readReceipt, readRoster, readTip, shortAddress } from "./chain.ts";
 import type { Clinic, Proposal, Receipt, Reservation } from "./chain.ts";
 import { addressPattern } from "./wallet.ts";
 import type { Wallet } from "./wallet.ts";
@@ -96,12 +96,14 @@ export function ClinicPage({ id, proposalId, refresh, wallet }: { id: number; pr
         <h1>{proposal ? `Exchange #${proposal.id}` : `Clinic #${clinic.id}`}</h1>
         <p className="muted">Clinic starts {deadlineTime(clinic.start)} · Exchange cutoff {deadlineTime(clinic.cutoff)}</p>
       </div>
-      {proposal ? <a className="button secondary" href={clinicHref(id)}>Back to roster</a>
+      {proposal ? <a className="button secondary" href={clinicHref(id)}>
+        {proposal.state === "stale" || proposal.state === "expired" ? "View current roster" : "Back to roster"}
+      </a>
         : <a className="button secondary" href={GNOWEB + ":" + id}>View on Gno ↗</a>}
     </div>
     {error && <p className="notice" role="status">{error} Showing the last confirmed view.</p>}
     {proposal ? <div className="clinic-grid">
-      <ProposalPanel proposal={proposal} clinic={clinic} wallet={wallet} />
+      <ProposalPanel proposal={proposal} clinic={clinic} roster={roster} wallet={wallet} hasFreshRead={!error} />
       <div>{receipt ? <ReceiptPanel receipt={receipt} /> : <Booking booking={myBooking} wallet={wallet} clinic={clinic} />}</div>
     </div> : <div className="clinic-grid">
       <div>
@@ -255,11 +257,31 @@ function Composer({ clinic, booking, roster, chainTime, wallet }: {
   </section>;
 }
 
-function ProposalPanel({ proposal, clinic, wallet }: { proposal: Proposal; clinic: Clinic; wallet: Wallet }) {
+const proposalLabels: Record<string, string> = {
+  open: "Open", settled: "Settled", expired: "Expired", stale: "Booking changed", closed: "Closed",
+};
+const teamNames = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
+
+function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead }: {
+  proposal: Proposal; clinic: Clinic; roster: Reservation[]; wallet: Wallet; hasFreshRead: boolean;
+}) {
   const mine = proposal.moves.find(move => move.holder === wallet.account?.address);
   const owner = proposal.moves[0]?.holder === wallet.account?.address;
-  const open = proposal.state === "open";
-  const allApproved = proposal.moves.every(move => move.approved);
+  const open = proposal.state === "open" && proposal.moves.length > 0;
+  const waiting = proposal.moves.filter(move => !move.approved);
+  const allApproved = open && waiting.length === 0;
+  const canSign = hasFreshRead && wallet.ready;
+  let nextAction = "Connect your team’s Adena wallet to take part.";
+  if (wallet.account) {
+    if (!mine) nextAction = "Only the teams listed in this exchange can sign.";
+    else if (wallet.account.chainId !== NETWORK) nextAction = "Switch Adena to Onyx and reconnect to sign.";
+    else if (allApproved) nextAction = "Settle the exchange to update the shared roster.";
+    else if (mine.approved) nextAction = "You’ve approved. Share the proposal with the teams that still need to approve.";
+    else nextAction = "Check the appointment you give and receive, then approve.";
+  }
+  const updatedSlots = proposal.state === "stale" && hasFreshRead ? roster.filter(slot =>
+    proposal.moves.some(({ gives }) => gives.id === slot.id &&
+      (gives.holder !== slot.holder || gives.active !== slot.active || gives.revision !== slot.revision))) : [];
   const [copied, setCopied] = useState("");
   async function share() {
     try {
@@ -270,9 +292,27 @@ function ProposalPanel({ proposal, clinic, wallet }: { proposal: Proposal; clini
   return <section className="panel">
     <div className="panel-heading">
       <div><p className="kicker">EXACT EXCHANGE</p><h2>What each team gets</h2></div>
-      <span className={`tag ${proposal.state === "settled" ? "confirmed" : ""}`}>{proposal.state}</span>
+      <span className={`tag ${proposal.state === "settled" ? "confirmed" : ""}`}>{proposalLabels[proposal.state] ?? "Unavailable"}</span>
     </div>
     {proposal.expiry > 0 && <p className="muted">Approval cutoff {deadlineTime(proposal.expiry)}</p>}
+    {open && <div className="notice proposal-status" role="status">
+      {hasFreshRead ? <>
+        <strong>{allApproved ? "Ready to settle" : `${proposal.moves.length - waiting.length} of ${proposal.moves.length} teams approved`}</strong>
+        {allApproved ? <p>Every team approved. Any participating team can settle.</p>
+          : <p>Waiting for {teamNames.format(waiting.map(move => move.gives.alias))}. Current bookings stay in place.</p>}
+        <p>{nextAction}</p>
+      </> : <strong>Signing pauses until the latest Onyx state loads.</strong>}
+    </div>}
+    {proposal.state === "stale" && <div className="notice proposal-status" role="status">
+      <strong>An appointment changed</strong>
+      <p>This exchange is closed. Review the current roster before creating a fresh proposal.</p>
+      {!!updatedSlots.length && <ul>{updatedSlots.map(slot => <li key={slot.id}>
+        {deskLabel(clinic, slot.issuer)} · {localTime(slot.start)} WAT · {slot.active ? `Booked by ${slot.alias}` : "Canceled"}
+      </li>)}</ul>}
+    </div>}
+    {proposal.state === "expired" && <p className="notice" role="status">
+      The approval window ended. Review the current roster for the latest appointments.
+    </p>}
     {proposal.moves.length ? <div className="moves">
       {proposal.moves.map(move => <div className={`move ${mine?.holder === move.holder ? "own" : ""}`} key={move.holder}>
         <div><strong>{move.gives.alias}</strong><small>{mine?.holder === move.holder ? "Your booking" : shortAddress(move.holder)}</small></div>
@@ -280,15 +320,14 @@ function ProposalPanel({ proposal, clinic, wallet }: { proposal: Proposal; clini
         <div><small>{mine?.holder === move.holder ? "You receive" : "Receives"} · {deskLabel(clinic, move.receives.issuer)}</small><b>{localTime(move.receives.start)}</b></div>
         <span className={`tag ${move.approved ? "confirmed" : ""}`}>{move.approved ? "Approved" : "Waiting"}</span>
       </div>)}</div> : <p className="muted">This proposal is closed or unavailable. The clinic roster shows the current assignments.</p>}
-    {proposal.state === "stale" && <p className="notice">A booking changed after this proposal was created. Open the roster to see the current assignments.</p>}
     {!!proposal.moves.length && <div className="button-row">
-      {open && mine && <button type="button" className="button primary" disabled={!wallet.ready}
+      {allApproved && mine && <button type="button" className="button primary" disabled={!canSign}
+        onClick={() => wallet.send("Settle", [clinic.id, proposal.id], "Exchange settlement", clinic.id)}>Settle exchange</button>}
+      {open && mine && <button type="button" className={mine.approved ? "button secondary" : "button primary"} disabled={!canSign}
         onClick={() => wallet.send("Approve", [clinic.id, proposal.id, !mine.approved], mine.approved ? "Approval withdrawal" : "Exchange approval", clinic.id)}>
         {mine.approved ? "Withdraw approval" : "Approve this exchange"}
       </button>}
-      {open && mine && allApproved && <button type="button" className="button primary" disabled={!wallet.ready}
-        onClick={() => wallet.send("Settle", [clinic.id, proposal.id], "Exchange settlement", clinic.id)}>Settle exchange</button>}
-      {open && owner && <button type="button" className="button secondary" disabled={!wallet.ready}
+      {open && owner && <button type="button" className="button secondary" disabled={!canSign}
         onClick={() => wallet.send("Withdraw", [clinic.id, proposal.id], "Proposal withdrawal", clinic.id)}>Withdraw proposal</button>}
       <button className="button secondary" type="button" onClick={share}>Copy link</button>
       <span className="caption" role="status">{copied}</span>
