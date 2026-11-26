@@ -127,7 +127,8 @@ export function ClinicPage({ id, proposalId, refresh, wallet }: { id: number; pr
       <aside>
         <Booking booking={myBooking} wallet={wallet} clinic={clinic} />
         {myBooking && clinic.accepted && !exchangeClosed && !error &&
-          <Composer clinic={clinic} booking={myBooking} roster={roster} chainTime={chainTime} wallet={wallet} />}
+          <Composer key={`${myBooking.holder}:${myBooking.id}:${myBooking.revision}`}
+            clinic={clinic} booking={myBooking} roster={roster} chainTime={chainTime} wallet={wallet} />}
         {myBooking && exchangeClosed && <p className="notice">The exchange window has closed. Your confirmed appointment is shown above.</p>}
         {clinic.accepted && <OpenProposal clinicId={clinic.id} />}
       </aside>
@@ -217,17 +218,29 @@ function Composer({ clinic, booking, roster, chainTime, wallet }: {
   clinic: Clinic; booking: Reservation; roster: Reservation[]; chainTime: number; wallet: Wallet;
 }) {
   const [size, setSize] = useState(2);
-  const [secondId, setSecondId] = useState("");
-  const [thirdId, setThirdId] = useState("");
+  const [secondChoice, setSecondChoice] = useState<Reservation>();
+  const [thirdChoice, setThirdChoice] = useState<Reservation>();
   if (wallet.creation?.kind === "proposal" && wallet.creation.clinic === clinic.id) return null;
   const candidates = roster.filter(item => item.active && item.id !== booking.id);
-  const second = candidates.find(item => item.id === Number(secondId));
-  const third = size === 3 ? candidates.find(item => item.id === Number(thirdId) && item.id !== second?.id) : undefined;
+  const choiceIsCurrent = (choice: Reservation) => candidates.some(slot =>
+    slot.id === choice.id && slot.revision === choice.revision && slot.holder === choice.holder);
+  const second = secondChoice && choiceIsCurrent(secondChoice) ? secondChoice : undefined;
+  const third = size === 3 && thirdChoice && thirdChoice.id !== second?.id && choiceIsCurrent(thirdChoice) ? thirdChoice : undefined;
+  const secondChanged = Boolean(secondChoice && !second);
+  const thirdChanged = size === 3 && Boolean(thirdChoice && !third);
   const slots = second && (size === 2 || third) ? (third ? [booking, second, third] : [booking, second]) : [];
   const expiry = slots.length ? Math.min(clinic.cutoff, chainTime + 86400, ...slots.map(slot => slot.start - 1)) : 0;
+  const appointment = (slot: Reservation) => `${deskLabel(clinic, slot.issuer)} · ${localTime(slot.start)} WAT`;
+
+  function chooseSecond(id: number) {
+    const choice = candidates.find(slot => slot.id === id);
+    setSecondChoice(choice);
+    if (choice && choice.id === thirdChoice?.id) setThirdChoice(undefined);
+  }
+
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!second || (size === 3 && !third) || !expiry) return;
+    if (!wallet.ready || !second || (size === 3 && !third) || expiry <= chainTime) return;
     await wallet.send("Propose", [clinic.id, booking.id, second.id, third?.id ?? 0,
       booking.revision, second.revision, third?.revision ?? 0, expiry], "Exchange proposal", clinic.id);
   }
@@ -236,20 +249,29 @@ function Composer({ clinic, booking, roster, chainTime, wallet }: {
     <form className="form" onSubmit={create}>
       <fieldset className="choice"><legend>Teams in this exchange</legend>
         {[2, 3].map(count => <label key={count}>
-          <input type="radio" name="size" checked={size === count} onChange={() => setSize(count)} /> {count} teams
+          <input type="radio" name="size" checked={size === count} onChange={() => {
+            setSize(count);
+            if (count === 2) setThirdChoice(undefined);
+          }} /> {count} teams
         </label>)}
       </fieldset>
-      <label>Your requested time<select required value={secondId} onChange={event => setSecondId(event.target.value)}>
+      <label>Your requested time<select required value={second?.id ?? ""} onChange={event => chooseSecond(Number(event.target.value))}
+        aria-invalid={secondChanged || undefined} aria-describedby={secondChanged ? "changed-appointment" : undefined}>
         <option value="">Select an appointment</option>
-        {candidates.map(slot => <option key={slot.id} value={slot.id}>{localTime(slot.start)} · {slot.alias}</option>)}
+        {candidates.map(slot => <option key={slot.id} value={slot.id}>{appointment(slot)} · {slot.alias}</option>)}
       </select></label>
-      {size === 3 && <label>Third team’s appointment<select required value={thirdId} onChange={event => setThirdId(event.target.value)}>
+      {size === 3 && <label>Third team’s appointment<select required value={third?.id ?? ""}
+        aria-invalid={thirdChanged || undefined} aria-describedby={thirdChanged ? "changed-appointment" : undefined}
+        onChange={event => setThirdChoice(candidates.find(slot => slot.id === Number(event.target.value)))}>
           <option value="">Select an appointment</option>
         {candidates.filter(slot => slot.id !== second?.id).map(slot =>
-          <option key={slot.id} value={slot.id}>{localTime(slot.start)} · {slot.alias}</option>)}
+          <option key={slot.id} value={slot.id}>{appointment(slot)} · {slot.alias}</option>)}
       </select></label>}
+      {(secondChanged || thirdChanged) && <p className="form-message" id="changed-appointment" role="status">
+        An appointment in your draft changed. Select the affected appointment again to review the new exchange.
+      </p>}
       {!!slots.length && <div className="preview-list">{slots.map((slot, index) => <p key={slot.id}>
-        <strong>{slot.alias}</strong> {localTime(slot.start)} → {localTime(slots[(index + 1) % slots.length].start)}
+        <strong>{slot.alias}</strong> <span>{appointment(slot)} → {appointment(slots[(index + 1) % slots.length])}</span>
       </p>)}</div>}
       {expiry > 0 && <p className="caption">Approval cutoff {deadlineTime(expiry)}</p>}
       <button className="button primary" disabled={!wallet.ready || !slots.length || expiry <= chainTime}>Create proposal</button>
