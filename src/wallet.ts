@@ -1,15 +1,18 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { ChainError, NETWORK, REALM, findResult, normalHash, readTip, walletError } from "./chain.ts";
+import { ChainError, NETWORK, REALM, RPC, findResult, normalHash, readTip, walletError } from "./chain.ts";
 import type { PendingTx, TxRef } from "./chain.ts";
 
 type Account = { address: string; chainId: string };
-type WalletReply<T> = { status: string; message?: string; data?: T };
+type WalletReply<T> = { status: string; type?: string; message?: string; data?: T };
+type ContractCall = {
+  type: "/vm.m_call";
+  value: { caller: string; send: string; pkg_path: string; func: string; args: string[] };
+};
 type Adena = {
-  AddEstablish(name: string): Promise<WalletReply<unknown>>;
+  AddEstablish(name: string, chainIds: string[]): Promise<WalletReply<unknown>>;
   GetAccount(): Promise<WalletReply<Account>>;
-  DoContract(request: { tx: { messages: {
-    type: string; value: { caller: string; send: string; pkg_path: string; func: string; args: string[] };
-  }[] } }): Promise<WalletReply<{ hash?: string; height?: string }>>;
+  DoContract(request: { messages: ContractCall[]; networkInfo: { chainId: string; rpcUrl: string } }):
+    Promise<WalletReply<{ hash?: string; height?: string }>>;
 };
 declare global { interface Window { adena?: Adena } }
 
@@ -82,8 +85,9 @@ export function useWallet(onConfirmed: () => void) {
       let selected: Account;
       try {
         selected = await selectedAccount();
-      } catch {
-        const reply = await wallet().AddEstablish("SlotSwitch");
+      } catch (accountError) {
+        const reply = await wallet().AddEstablish("SlotSwitch", [NETWORK]);
+        if (reply.type === "ALREADY_CONNECTED") throw accountError;
         if (reply.status !== "success") throw new Error(reply.message || "Adena did not connect.");
         selected = await selectedAccount();
       }
@@ -148,9 +152,11 @@ export function useWallet(onConfirmed: () => void) {
       if (active.address !== account.address) throw new ChainError("Your wallet changed. Review the action and try again.");
       const tip = await readTip();
       setMessage({ text: `Review ${action.toLowerCase()} in Adena.` });
-      const reply = await wallet().DoContract({ tx: { messages: [{
-        type: "/vm.m_call", value: { caller: active.address, send: "", pkg_path: REALM, func, args: args.map(String) },
-      }] } });
+      const reply = await wallet().DoContract({
+        messages: [{ type: "/vm.m_call",
+          value: { caller: active.address, send: "", pkg_path: REALM, func, args: args.map(String) } }],
+        networkInfo: { chainId: NETWORK, rpcUrl: RPC },
+      });
       if (reply.status !== "success") throw new Error(reply.message || "The wallet did not submit the action.");
       if (!reply.data?.hash) throw new ChainError("Adena returned no transaction hash. Refresh the state before retrying.");
       const lastTip = await readTip().catch(() => tip);
