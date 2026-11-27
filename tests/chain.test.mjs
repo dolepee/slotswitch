@@ -35,6 +35,20 @@ test("reads settled receipts independently of the later roster", () => {
   assert.deepEqual(receipt.before.map(slot => slot.issuer), receipt.after.map(slot => slot.issuer));
 });
 
+test("decodes a vacant appointment's typed empty alias and address", () => {
+  const payload = structuredClone(reads["Roster(1)"]);
+  const fields = payload.results[0].V.Base.List[0].V.Fields;
+  fields[2].V.value = "";
+  fields[3] = { T: { "@type": "/gno.PrimitiveType", value: "16" } };
+
+  const slot = parseReservation(decodeResponse(payload)[0]);
+  assert.equal(slot.holder, "");
+  assert.equal(slot.alias, "");
+  assert.equal(slot.active, true);
+  delete fields[1].V;
+  assert.throws(() => parseReservation(decodeResponse(payload)[0]), /Expected Gno string/);
+});
+
 test("normalizes the Adena base64 hash for committed Onyx lookup", () => {
   const hash = "FC861610855504FDE54CE7E0188FABB35DFE13EF0FAD1C349966456BFE0EBF30";
   assert.equal(normalHash("/IYWEIVVBP3lTOfgGI+rs13+E+8PrRw0mWZFa/4OvzA="), hash);

@@ -2,7 +2,7 @@ import { evaluate, parseReservation, TRANSFER_REALM, type Reservation } from "./
 
 type Decoded = Awaited<ReturnType<typeof evaluate>>;
 export type TransferRole = 0 | 1 | 2 | 3;
-export type TransferState = "open" | "stale" | "expired" | "withdrawn" | "canceled" | "settled" | "closed";
+export type TransferState = "open" | "blocked" | "stale" | "expired" | "withdrawn" | "canceled" | "settled" | "closed";
 export type TransferLeg = { clinic: number; before: Reservation; after: Reservation };
 export type TransferParticipant = { role: TransferRole; account: string; approved: boolean };
 export type Transfer = {
@@ -37,7 +37,7 @@ function parseParticipant(value: Decoded): TransferParticipant {
 }
 
 function validState(value: Decoded): value is TransferState {
-  return value === "open" || value === "stale" || value === "expired" || value === "withdrawn" ||
+  return value === "open" || value === "blocked" || value === "stale" || value === "expired" || value === "withdrawn" ||
     value === "canceled" || value === "settled" || value === "closed";
 }
 
@@ -49,9 +49,12 @@ export function parseTransfer(value: Decoded): Transfer {
   }
   const legs = parseLegs(legsValue);
   const participants = (participantsValue === null ? [] : fields(participantsValue)).map(parseParticipant);
-  if (state !== "closed" && (legs.length !== 2 || participants.length !== 4 ||
-      new Set(participants.map(participant => participant.role)).size !== 4)) {
-    throw new Error("A transfer must have two appointments and four approval roles.");
+  if (state !== "closed") {
+    const roles = legs[1]?.before.holder ? [0, 1, 2, 3] : [0, 2, 3];
+    if (legs.length !== 2 || !legs[0].before.holder || participants.length !== roles.length ||
+        roles.some(role => !participants.some(participant => participant.role === role))) {
+      throw new Error("The transfer record does not match its appointments and approval roles.");
+    }
   }
   return { id, state, expiry, proposer: proposer ?? "", legs, participants };
 }
@@ -65,6 +68,6 @@ export function parseTransferReceipt(value: Decoded): TransferReceipt {
   return { id, height, time, legs };
 }
 
-export const readTransfer = async (id: number) => parseTransfer(await evaluate(`Transfer(${id})`, TRANSFER_REALM));
-export const readTransferReceipt = async (id: number) =>
-  parseTransferReceipt(await evaluate(`TransferReceipt(${id})`, TRANSFER_REALM));
+export const readTransfer = async (id: number, realm = TRANSFER_REALM) => parseTransfer(await evaluate(`Transfer(${id})`, realm));
+export const readTransferReceipt = async (id: number, realm = TRANSFER_REALM) =>
+  parseTransferReceipt(await evaluate(`TransferReceipt(${id})`, realm));

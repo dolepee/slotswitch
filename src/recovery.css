@@ -49,6 +49,9 @@
 .recovery-unmatched li span { display: block; color: var(--subtle); font-size: .78rem; }
 .recovery-request { display: grid; gap: 12px; }
 .recovery-request > .muted { margin: 0; }
+.recovery-reply-review { display: grid; gap: 8px; margin: 12px 0; }
+.recovery-reply-review dt { font-weight: 700; }
+.recovery-reply-review dd { margin: 2px 0 0; color: var(--subtle); }
 .clinic-page-actions { justify-content: flex-end; }
 
 @media (max-width: 790px) {

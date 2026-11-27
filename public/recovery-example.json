@@ -1,0 +1,250 @@
+{
+  "chain": "onyx-1",
+  "realm": "gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotswitch",
+  "synthetic": true,
+  "clinic": 3,
+  "snapshot": {
+    "height": 1446844,
+    "hash": "AF02D552599586748EF033D0C9C902FCBA6CC53790C80927E09EEFE52B058E12",
+    "time": 1795768310
+  },
+  "roster": [
+    {
+      "id": 1,
+      "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+      "holder": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+      "alias": "Team A",
+      "start": 1795856400,
+      "revision": 1,
+      "active": true
+    },
+    {
+      "id": 2,
+      "issuer": "g10xpmq29xsk7qf8kmzamarcalxu6vkzdgetqm6l",
+      "holder": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+      "alias": "Team B",
+      "start": 1795857300,
+      "revision": 1,
+      "active": true
+    },
+    {
+      "id": 3,
+      "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+      "holder": "g1cxwfnv33s4rz3ggcdl58pyaz0svhr9x9v3l4h3",
+      "alias": "Team C",
+      "start": 1795858200,
+      "revision": 1,
+      "active": true
+    },
+    {
+      "id": 4,
+      "issuer": "g10xpmq29xsk7qf8kmzamarcalxu6vkzdgetqm6l",
+      "holder": "g18z5krhfz5l77d3vl3havm6gtnwudsj9rx4s5rm",
+      "alias": "Team D",
+      "start": 1795859100,
+      "revision": 1,
+      "active": true
+    },
+    {
+      "id": 5,
+      "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+      "holder": "g15e4ra3f7p549zfln4mwk7g6vlc3ns5d2pecsuf",
+      "alias": "Team E",
+      "start": 1795860000,
+      "revision": 1,
+      "active": true
+    },
+    {
+      "id": 6,
+      "issuer": "g10xpmq29xsk7qf8kmzamarcalxu6vkzdgetqm6l",
+      "holder": "g1xwxxnvsqfcv88wk0y43q5s7n5lcp3hzll797xy",
+      "alias": "Team F",
+      "start": 1795860900,
+      "revision": 1,
+      "active": true
+    },
+    {
+      "id": 7,
+      "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+      "holder": "g1gh7fv8dwwcjky5vzndtnqrmxvsh0puh70tklul",
+      "alias": "Team G",
+      "start": 1795861800,
+      "revision": 1,
+      "active": true
+    },
+    {
+      "id": 8,
+      "issuer": "g10xpmq29xsk7qf8kmzamarcalxu6vkzdgetqm6l",
+      "holder": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+      "alias": "Team H",
+      "start": 1795862700,
+      "revision": 1,
+      "active": true
+    },
+    {
+      "id": 9,
+      "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+      "holder": "g1dh4uu73xyqc0ajwuujlaery5sfgxjwmj54npsv",
+      "alias": "Team I",
+      "start": 1795863600,
+      "revision": 1,
+      "active": true
+    },
+    {
+      "id": 10,
+      "issuer": "g10xpmq29xsk7qf8kmzamarcalxu6vkzdgetqm6l",
+      "holder": "g1n3tfnc7rznst745c6lh5543g283r6qpyrssd8p",
+      "alias": "Team J",
+      "start": 1795864500,
+      "revision": 1,
+      "active": true
+    },
+    {
+      "id": 11,
+      "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+      "holder": "g1wwe603zgte08xu4qmdant3nar9zx87upms3w0p",
+      "alias": "Team K",
+      "start": 1795865400,
+      "revision": 1,
+      "active": true
+    },
+    {
+      "id": 12,
+      "issuer": "g10xpmq29xsk7qf8kmzamarcalxu6vkzdgetqm6l",
+      "holder": "g14ldv2ln2qjdc062h3uvv0tzgsp4ncvn8kkgu50",
+      "alias": "Team L",
+      "start": 1795866300,
+      "revision": 1,
+      "active": true
+    }
+  ],
+  "preferences": [
+    {
+      "slotId": 1,
+      "slotRevision": 1,
+      "holder": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+      "kind": "needs-move",
+      "acceptableSlotIds": [
+        2,
+        4
+      ]
+    },
+    {
+      "slotId": 2,
+      "slotRevision": 1,
+      "holder": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+      "kind": "needs-move",
+      "acceptableSlotIds": [
+        3
+      ]
+    },
+    {
+      "slotId": 3,
+      "slotRevision": 1,
+      "holder": "g1cxwfnv33s4rz3ggcdl58pyaz0svhr9x9v3l4h3",
+      "kind": "needs-move",
+      "acceptableSlotIds": [
+        1
+      ]
+    },
+    {
+      "slotId": 4,
+      "slotRevision": 1,
+      "holder": "g18z5krhfz5l77d3vl3havm6gtnwudsj9rx4s5rm",
+      "kind": "needs-move",
+      "acceptableSlotIds": [
+        1,
+        5
+      ]
+    },
+    {
+      "slotId": 5,
+      "slotRevision": 1,
+      "holder": "g15e4ra3f7p549zfln4mwk7g6vlc3ns5d2pecsuf",
+      "kind": "needs-move",
+      "acceptableSlotIds": [
+        6
+      ]
+    },
+    {
+      "slotId": 6,
+      "slotRevision": 1,
+      "holder": "g1xwxxnvsqfcv88wk0y43q5s7n5lcp3hzll797xy",
+      "kind": "needs-move",
+      "acceptableSlotIds": [
+        4
+      ]
+    },
+    {
+      "slotId": 7,
+      "slotRevision": 1,
+      "holder": "g1gh7fv8dwwcjky5vzndtnqrmxvsh0puh70tklul",
+      "kind": "needs-move",
+      "acceptableSlotIds": [
+        8
+      ]
+    },
+    {
+      "slotId": 8,
+      "slotRevision": 1,
+      "holder": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+      "kind": "needs-move",
+      "acceptableSlotIds": [
+        7
+      ]
+    },
+    {
+      "slotId": 9,
+      "slotRevision": 1,
+      "holder": "g1dh4uu73xyqc0ajwuujlaery5sfgxjwmj54npsv",
+      "kind": "needs-move",
+      "acceptableSlotIds": []
+    }
+  ],
+  "focusSlot": 6,
+  "settlements": [
+    {
+      "proposal": 2,
+      "height": 1446880,
+      "hash": "D88EA95CE9CF8D78F7E30D83873F90FC44C4BBA5A935420F300F9EC177F6BA7A",
+      "slots": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "proposal": 4,
+      "height": 1446931,
+      "hash": "E349833540CD3A15F2CEB41B3C5A65D5BFB4160B7724EA019D3852996A003B1A",
+      "slots": [
+        7,
+        8
+      ]
+    },
+    {
+      "proposal": 3,
+      "height": 1446939,
+      "hash": "25A26F70DFBCF434F24C29A7BD5D7BA77C22E58C3153699A557C927C8F2123EA",
+      "slots": [
+        4,
+        5,
+        6
+      ]
+    }
+  ],
+  "refusals": [
+    {
+      "proposal": 1,
+      "height": 1446886,
+      "hash": "A20FB9992D23A35B67ADB068570A90E09AF02CF405A61B4F7BD07FD9BE06BA7C",
+      "reason": "proposal is stale"
+    },
+    {
+      "proposal": 3,
+      "height": 1446916,
+      "hash": "52452368D6CD0A6258692D490C6996B0E33021109BBA594560AD1617E53B5038",
+      "reason": "all holders must approve"
+    }
+  ]
+}

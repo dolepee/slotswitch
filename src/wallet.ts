@@ -1,5 +1,5 @@
-import { useEffect, useEffectEvent, useState } from "react";
-import { ChainError, NETWORK, REALM, RPC, TRANSFER_REALM, findResult, normalHash, readTip, walletError } from "./chain.ts";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { ChainError, NETWORK, REALM, RPC, findResult, isSlotSwitchRealm, normalHash, readTip, versionForRealm } from "./chain.ts";
 import type { PendingTx, TxRef } from "./chain.ts";
 
 type Account = { address: string; chainId: string };
@@ -12,13 +12,14 @@ type Adena = {
   AddEstablish(name: string, chainIds: string[]): Promise<WalletReply<unknown>>;
   GetAccount(): Promise<WalletReply<Account>>;
   DoContract(request: { messages: ContractCall[]; networkInfo: { chainId: string; rpcUrl: string } }):
-    Promise<WalletReply<{ hash?: string; height?: string }>>;
+    Promise<WalletReply<{ hash?: string; height?: string | number }>>;
 };
 declare global { interface Window { adena?: Adena } }
 
 export const addressPattern = /^g1[02-9ac-hj-np-z]{38}$/;
 const sessionKey = "slotswitch-onyx-pending-v1";
 const creationKey = "slotswitch-onyx-creation-v1";
+const authorizationKey = "slotswitch-adena-authorized";
 
 type Creation = { kind: "clinic" | "transfer"; id: number; account: string; realm?: string } |
   { kind: "proposal"; id: number; clinic: number; account: string; realm?: string };
@@ -58,23 +59,40 @@ function wallet() {
 
 async function selectedAccount() {
   const response = await wallet().GetAccount();
-  if (response.status !== "success" || !response.data || !addressPattern.test(response.data.address)) {
+  if (response.status !== "success" || !response.data || !addressPattern.test(response.data.address) ||
+      typeof response.data.chainId !== "string") {
     throw new Error(response.message || "Unlock Adena and choose an account.");
   }
   return response.data;
 }
 
+function supportsTransfer(realm: string) {
+  const version = versionForRealm(realm);
+  return version === 2 || version === 3;
+}
+
 function readPending(): PendingTx | null {
-  try { return JSON.parse(sessionStorage.getItem(sessionKey) || "null"); }
-  catch { return null; }
+  try {
+    const value: PendingTx | null = JSON.parse(sessionStorage.getItem(sessionKey) || "null");
+    if (!value || !addressPattern.test(value.account) || typeof value.action !== "string" ||
+        !Number.isSafeInteger(value.start) || value.start < 0 || (value.realm && !isSlotSwitchRealm(value.realm))) return null;
+    const hasIntent = Boolean(value.realm && typeof value.method === "string" &&
+      Array.isArray(value.args) && value.args.every(arg => typeof arg === "string"));
+    const hash = value.hash ? normalHash(value.hash) : undefined;
+    if (!hash && !hasIntent) return null;
+    return { ...value, hash, candidate: !hash && hasIntent && value.candidate ? normalHash(value.candidate) : undefined,
+      hint: validID(value.hint) ? value.hint : undefined, hintChecked: value.hintChecked === true,
+      nextHeight: validID(value.nextHeight) && value.nextHeight >= value.start ? value.nextHeight : undefined,
+      locatedHeight: validID(value.locatedHeight) ? value.locatedHeight : undefined };
+  } catch { return null; }
 }
 
 function readCreation(): Creation | null {
   try {
     const value: Creation | null = JSON.parse(sessionStorage.getItem(creationKey) || "null");
     if (!value || !validID(value.id) || !addressPattern.test(value.account)) return null;
-    if (value.realm && value.realm !== REALM && value.realm !== TRANSFER_REALM) return null;
-    if (value.kind === "clinic" || (value.kind === "transfer" && value.realm === TRANSFER_REALM) ||
+    if (value.realm && !isSlotSwitchRealm(value.realm)) return null;
+    if (value.kind === "clinic" || (value.kind === "transfer" && value.realm && supportsTransfer(value.realm)) ||
         (value.kind === "proposal" && validID(value.clinic))) return value;
   } catch { /* The current tab can still track a new creation. */ }
   return null;
@@ -87,8 +105,21 @@ function remember(key: string, value: PendingTx | Creation | null) {
   } catch { /* The current tab still tracks the action. */ }
 }
 
-interface Message { text: string; ref?: TxRef; error?: boolean; installAdena?: boolean }
+type MessageStage = "review" | "checking" | "unknown" | "unconfirmed" | "confirmed" | "refused" | "failed" | "error";
+type PendingState = "checking" | "unconfirmed" | "unknown";
+interface Message { text: string; stage: MessageStage; ref?: TxRef; error?: boolean; installAdena?: boolean }
 type Confirmed = { ref: TxRef; returnID?: number };
+
+function refusedByWallet(reply: Pick<WalletReply<unknown>, "type" | "message">) {
+  if (reply.type) return ["SIGN_REJECTED", "TRANSACTION_REJECTED", "USER_REJECTED"].includes(reply.type);
+  return /^user rejected (?:the )?transaction\.?$/i.test(reply.message?.trim() ?? "");
+}
+
+function refusedBeforeSigning(type: string | undefined) {
+  return type !== undefined && ["INVALID_FORMAT", "UNESTABLISHED", "INVALID_NETWORK", "UNSUPPORTED_CHAIN"].includes(type);
+}
+
+const unknownSubmission = "Adena did not provide a transaction hash. Check its activity for this request and verify the hash here before trying again.";
 
 export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
   const [account, setAccount] = useState<Account>();
@@ -96,6 +127,28 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
   const [creation, setCreation] = useState<Creation | null>(readCreation);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message>();
+  const currentPending = useRef(pending);
+  const operation = useRef(false);
+  const accountReads = useRef(0);
+
+  function begin() {
+    if (operation.current) return false;
+    operation.current = true;
+    accountReads.current++;
+    setBusy(true);
+    return true;
+  }
+
+  function end() {
+    operation.current = false;
+    setBusy(false);
+  }
+
+  function savePending(tx: PendingTx | null) {
+    currentPending.current = tx;
+    remember(sessionKey, tx);
+    setPending(tx);
+  }
 
   function clearCreation() {
     if (creation?.kind === "proposal") rememberProposal(creation);
@@ -106,10 +159,10 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
   async function connect() {
     if (!window.adena) {
       setMessage({ text: "After installing Adena, reload SlotSwitch and connect your Onyx test account.",
-        error: true, installAdena: true });
+        stage: "error", error: true, installAdena: true });
       return;
     }
-    setBusy(true);
+    if (!begin()) return;
     setMessage(undefined);
     try {
       let selected: Account;
@@ -122,99 +175,179 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
         selected = await selectedAccount();
       }
       setAccount(selected);
+      try { sessionStorage.setItem(authorizationKey, "1"); } catch { /* Continue in this page. */ }
       if (selected.chainId !== NETWORK) {
-        setMessage({ text: "Switch Adena to Onyx, then press Connect again.", error: true });
+        setMessage({ text: "Switch Adena to Onyx, then press Connect again.", stage: "error", error: true });
       }
     } catch (error) {
-      setMessage({ text: error instanceof Error ? error.message : "Adena did not connect.", error: true });
+      setAccount(undefined);
+      setMessage({ text: error instanceof Error ? error.message : "Adena did not connect.", stage: "error", error: true });
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
-  async function resolve(tx: PendingTx, retries: number): Promise<Confirmed | undefined> {
+  async function resolve(initial: PendingTx, retries: number): Promise<Confirmed | undefined> {
+    let tx = initial;
+    if (!tx.hash && !tx.candidate) {
+      setMessage({ text: unknownSubmission, stage: "unknown" });
+      return;
+    }
+    let unavailable = false;
     for (let attempt = 0; attempt < retries; attempt++) {
-      const response = await findResult(tx).catch(() => null);
+      const search = await findResult(tx);
+      const response = search.result;
       if (response) {
         const id = response.returnID;
         // Pending confirmations created before this metadata was added still recover their link.
         const kind = tx.creation ?? (tx.action === "Clinic draft" ? "clinic" :
           tx.action === "Exchange proposal" ? "proposal" : undefined);
+        if (kind) clearCreation();
         if (!response.error && validID(id)) {
           const realm = tx.realm ?? REALM;
           const created: Creation | undefined = kind === "clinic" ? { kind, id, account: tx.account, realm } :
             kind === "proposal" && validID(tx.clinic) ? { kind, id, clinic: tx.clinic, account: tx.account, realm } :
-            kind === "transfer" && realm === TRANSFER_REALM ? { kind, id, account: tx.account, realm } : undefined;
+            kind === "transfer" && supportsTransfer(realm) ? { kind, id, account: tx.account, realm } : undefined;
           if (created) {
             if (created.kind === "proposal") rememberProposal(created);
             remember(creationKey, created);
             setCreation(created);
           }
         }
-        remember(sessionKey, null);
-        setPending(null);
+        savePending(null);
         setMessage({ text: response.error || `${tx.action} confirmed in block ${response.ref.height.toLocaleString()}.`,
-          ref: response.ref, error: Boolean(response.error) });
+          stage: response.error ? "failed" : "confirmed", ref: response.ref, error: Boolean(response.error) });
         onConfirmed();
         return response.error ? undefined : response;
       }
+      if (search.mismatch) {
+        savePending({ ...tx, candidate: undefined, nextHeight: undefined, locatedHeight: undefined });
+        setMessage({ text: "That confirmed transaction does not match this wallet request. Check the hash in Adena activity.",
+          stage: "unknown", error: true });
+        return;
+      }
+      tx = { ...tx, ...search.progress };
+      savePending(tx);
+      unavailable = Boolean(search.unavailable);
+      if (unavailable) break;
       if (attempt < retries - 1) await new Promise(resolve => setTimeout(resolve, 2200));
     }
-    setMessage({ text: "The transaction is still pending. Check confirmation before trying the action again." });
+    setMessage({ text: unavailable ? "Onyx did not return enough information to confirm this request. Check again when it responds." :
+      "No matching confirmation found yet. Check again before trying the action.",
+      stage: tx.hash ? "unconfirmed" : "unknown" });
   }
 
   async function refreshPending() {
-    if (!pending || busy) return;
-    setBusy(true);
-    setMessage({ text: "Checking the transaction on Onyx." });
-    try { await resolve(pending, 1); }
-    finally { setBusy(false); }
+    const tx = currentPending.current;
+    if (!tx || !begin()) return;
+    setMessage({ text: "Checking the transaction on Onyx.", stage: "checking" });
+    try { await resolve(tx, 1); }
+    finally { end(); }
+  }
+
+  async function reconcilePending(value: string) {
+    const tx = currentPending.current;
+    if (!tx || tx.hash || !tx.method || !tx.args || !tx.realm || !begin()) return;
+    try {
+      let candidate: string;
+      try { candidate = normalHash(value.trim()); }
+      catch {
+        setMessage({ text: "Enter a transaction hash from Adena activity.", stage: "unknown", error: true });
+        return;
+      }
+      const checking = tx.candidate === candidate ? tx :
+        { ...tx, candidate, nextHeight: undefined, locatedHeight: undefined };
+      savePending(checking);
+      setMessage({ text: "Checking that hash against the exact wallet request on Onyx.", stage: "checking" });
+      await resolve(checking, 1);
+    } finally {
+      end();
+    }
   }
 
   const restoreConfirmation = useEffectEvent(() => { void refreshPending(); });
-  useEffect(() => { restoreConfirmation(); }, []);
+  const restoreAccount = useEffectEvent(async () => {
+    if (operation.current || !window.adena) return;
+    try {
+      if (sessionStorage.getItem(authorizationKey) !== "1") return;
+    } catch { return; }
+    const request = ++accountReads.current;
+    const selected = await selectedAccount().catch(() => undefined);
+    if (request === accountReads.current) setAccount(selected);
+  });
+  useEffect(() => {
+    const restore = () => { void restoreAccount(); };
+    restoreConfirmation();
+    window.addEventListener("focus", restore);
+    window.addEventListener("load", restore);
+    return () => {
+      accountReads.current++;
+      window.removeEventListener("focus", restore);
+      window.removeEventListener("load", restore);
+    };
+  }, []);
+  useEffect(() => {
+    if (!busy) void restoreAccount();
+  }, [busy]);
 
   async function send(func: string, args: (string | number | boolean)[], action: string, clinic?: number, realm = defaultRealm) {
-    if (busy || pending || !account) return;
-    setBusy(true);
+    const previousPending = currentPending.current;
+    if (previousPending || !account || !begin()) return;
     setMessage(undefined);
     try {
-      if (realm !== REALM && realm !== TRANSFER_REALM) throw new ChainError("Unknown SlotSwitch realm.");
+      if (!isSlotSwitchRealm(realm)) throw new ChainError("Unknown SlotSwitch realm.");
       const active = await selectedAccount();
       setAccount(active);
       if (active.chainId !== NETWORK) throw new ChainError("Switch Adena to Onyx before signing.");
       if (active.address !== account.address) throw new ChainError("Your wallet changed. Review the action and try again.");
       const tip = await readTip();
-      setMessage({ text: `Review ${action.toLowerCase()} in Adena.` });
-      const reply = await wallet().DoContract({
+      const strings = args.map(String);
+      const intent: PendingTx = { start: tip.height + 1, account: active.address, action, clinic, realm, method: func, args: strings,
+        creation: func === "Create" ? "clinic" : func === "Propose" ? "proposal" :
+          func === "ProposeTransfer" && supportsTransfer(realm) ? "transfer" : undefined };
+      const provider = wallet();
+      // Keep the intent through a reload or a lost wallet response, without
+      // treating any request as a confirmed submission until Onyx proves it.
+      savePending(intent);
+      setMessage({ text: `Review ${action.toLowerCase()} in Adena.`, stage: "review" });
+      const reply = await provider.DoContract({
         messages: [{ type: "/vm.m_call",
-          value: { caller: active.address, send: "", pkg_path: realm, func, args: args.map(String) } }],
+          value: { caller: active.address, send: "", pkg_path: realm, func, args: strings } }],
         networkInfo: { chainId: NETWORK, rpcUrl: RPC },
       });
-      if (reply.status !== "success") throw new Error(reply.message || "The wallet did not submit the action.");
-      if (!reply.data?.hash) throw new ChainError("Adena returned no transaction hash. Refresh the state before retrying.");
-      const lastTip = await readTip().catch(() => tip);
-      const tx: PendingTx = { hash: normalHash(reply.data.hash), start: Math.max(tip.height, lastTip.height - 6),
-        hint: Number(reply.data.height) || undefined, account: active.address, action, clinic, realm,
-        creation: func === "Create" ? "clinic" : func === "Propose" ? "proposal" :
-          func === "ProposeTransfer" && realm === TRANSFER_REALM ? "transfer" : undefined };
-      remember(sessionKey, tx);
-      if (tx.creation) clearCreation();
-      setPending(tx);
-      setMessage({ text: "Transaction submitted. Waiting for Onyx confirmation." });
+      if (!reply.data?.hash) {
+        if (reply.status !== "success" && refusedByWallet(reply)) {
+          savePending(null);
+          setMessage({ text: "Adena declined the request. You can try again.", stage: "refused", error: true });
+        } else if (reply.status !== "success" && refusedBeforeSigning(reply.type)) {
+          savePending(null);
+          setMessage({ text: reply.message || "Adena could not prepare the request.", stage: "error", error: true });
+        } else {
+          setMessage({ text: unknownSubmission, stage: "unknown" });
+        }
+        return;
+      }
+      const height = Number(reply.data.height);
+      const tx: PendingTx = { ...intent, hash: normalHash(reply.data.hash), hint: validID(height) ? height : undefined };
+      savePending(tx);
+      setMessage({ text: "Transaction submitted. Waiting for Onyx confirmation.", stage: "checking" });
       return await resolve(tx, 6);
     } catch (error) {
-      setMessage({ text: error instanceof ChainError ? error.message : walletError(error instanceof Error ? error.message : ""),
-        error: true });
+      const pendingTx = currentPending.current;
+      setMessage(pendingTx?.hash ? { text: "Onyx could not confirm this transaction yet. Try checking again.", stage: "unconfirmed" } :
+        pendingTx ? { text: unknownSubmission, stage: "unknown" } :
+          { text: error instanceof Error ? error.message : "The wallet could not prepare the transaction.", stage: "error", error: true });
       return undefined;
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
-  const confirmedCreation = creation && (creation.realm ?? REALM) === defaultRealm &&
+  const confirmedCreation = !pending && creation && (creation.realm ?? REALM) === defaultRealm &&
     (!account || account.address === creation.account) ? creation : null;
-  return { account, busy, pending, creation: confirmedCreation, clearCreation, message, connect, send, refreshPending,
+  const pendingState: PendingState | undefined = !pending ? undefined :
+    busy && message?.stage !== "review" ? "checking" : pending.hash ? "unconfirmed" : "unknown";
+  return { account, busy, pending, pendingState, creation: confirmedCreation, clearCreation, message, connect, send, refreshPending, reconcilePending,
     ready: account?.chainId === NETWORK && !busy && !pending };
 }
 

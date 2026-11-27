@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  blockLink, deadlineTime, readClinic, readRoster, readTip, shortAddress, TRANSFER_REALM,
+  blockLink, deadlineTime, readClinic, readRoster, readTip, shortAddress, TRANSFER_REALM, RELEASE_REALM,
   type Clinic, type Reservation, type Tip,
 } from "./chain.ts";
 import {
   readTransfer, readTransferReceipt, type Transfer, type TransferLeg, type TransferReceipt, type TransferRole,
 } from "./transferChain.ts";
 import type { Wallet } from "./wallet.ts";
+import { clinicHref as linkToClinic, clinicLabel, transferRoot } from "./routes.ts";
 import "./transfers.css";
 
 type ClinicHref = (id: number) => string;
-type TransferProps = { id?: number; wallet: Wallet; refresh: number; clinicHref?: ClinicHref };
+type TransferProps = { id?: number; wallet: Wallet; refresh: number; realm?: string; readOnly?: boolean };
 type ClinicPair = { clinics: [Clinic, Clinic]; rosters: [Reservation[], Reservation[]]; tip: Tip };
 type Lookup = { from: number; to: number };
 type TransferSnapshot = { transfer: Transfer; tip: Tip; receipt?: TransferReceipt; receiptError?: string };
@@ -23,12 +24,13 @@ const roles: Record<TransferRole, string> = {
 };
 
 const stateLabels = {
-  open: "Open", stale: "Booking changed", expired: "Expired", withdrawn: "Withdrawn",
+  open: "Open", blocked: "Schedule conflict", stale: "Booking changed", expired: "Expired", withdrawn: "Withdrawn",
   canceled: "Canceled", settled: "Settled", closed: "Transfer unavailable",
 };
 
 const stateNotes = {
-  open: "Both holders and both issuing desks must approve. After all approvals, any of them can settle both bookings.",
+  open: "Each booking holder and both issuing desks must approve. Any participant can settle after the final approval.",
+  blocked: "A schedule conflict is blocking settlement. Participants can still revoke an approval.",
   stale: "At least one booking no longer matches the proposal. Review the current rosters before proposing another transfer.",
   expired: "The approval window ended. Review the current rosters to propose another transfer.",
   withdrawn: "The proposing holder withdrew the proposal.",
@@ -37,8 +39,7 @@ const stateNotes = {
   closed: "Check the transfer ID or ask the proposer for the share link.",
 };
 
-const transferHref = (id: number) => `/transfers/${id}`;
-const defaultClinicHref = (id: number) => `/v2/clinic/${id}`;
+const transferHref = (id: number, realm: string) => `${transferRoot(realm)}/${id}`;
 
 function positiveId(input: string) {
   const trimmed = input.trim();
@@ -50,19 +51,19 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Onyx could not load the transfer.";
 }
 
-async function loadPair({ from, to }: Lookup): Promise<ClinicPair> {
+async function loadPair({ from, to }: Lookup, realm: string): Promise<ClinicPair> {
   const [source, target, first, second, tip] = await Promise.all([
-    readClinic(from, TRANSFER_REALM), readClinic(to, TRANSFER_REALM),
-    readRoster(from, TRANSFER_REALM), readRoster(to, TRANSFER_REALM), readTip(),
+    readClinic(from, realm), readClinic(to, realm),
+    readRoster(from, realm), readRoster(to, realm), readTip(),
   ]);
   return { clinics: [source, target], rosters: [first, second], tip };
 }
 
-async function loadTransfer(id: number): Promise<TransferSnapshot> {
-  const [transfer, tip] = await Promise.all([readTransfer(id), readTip()]);
+async function loadTransfer(id: number, realm: string): Promise<TransferSnapshot> {
+  const [transfer, tip] = await Promise.all([readTransfer(id, realm), readTip()]);
   if (transfer.state !== "settled") return { transfer, tip };
   try {
-    const receipt = await readTransferReceipt(id);
+    const receipt = await readTransferReceipt(id, realm);
     if (receipt.id !== id || receipt.height < 1) throw new Error("Onyx returned an unexpected transfer receipt.");
     return { transfer, tip, receipt };
   } catch (error) {
@@ -78,16 +79,17 @@ function transferDeadline(pair: ClinicPair, from: Reservation, to: Reservation) 
   return Math.min(pair.clinics[0].cutoff, pair.clinics[1].cutoff, from.start - 1, to.start - 1, pair.tip.time + 86_400);
 }
 
-function pairIssue(pair: ClinicPair, from: Reservation, to: Reservation, expiry: number) {
+function pairIssue(pair: ClinicPair, from: Reservation, to: Reservation, expiry: number, realm: string) {
   const [source, target] = pair.clinics;
   if (!source.accepted || !target.accepted) return "Both clinics must be accepted by their desks.";
+  if (!from.holder || (!to.holder && realm !== RELEASE_REALM)) return "Choose an occupied booking to offer.";
   if (from.holder === to.holder) return "Choose bookings with different holders.";
   if (from.issuer === to.issuer) return "Choose appointments issued by different desks.";
-  if (!source.teams.some(team => team.address === to.holder) ||
+  if ((to.holder && !source.teams.some(team => team.address === to.holder)) ||
       !target.teams.some(team => team.address === from.holder)) {
     return "Each holder must be enrolled at the clinic they want to move to.";
   }
-  if (pair.rosters[0].some(row => row.active && row.holder === to.holder) ||
+  if ((to.holder && pair.rosters[0].some(row => row.active && row.holder === to.holder)) ||
       pair.rosters[1].some(row => row.active && row.holder === from.holder)) {
     return "Each holder needs to have no active booking at the clinic they want to move to.";
   }
@@ -107,14 +109,14 @@ function unchanged(rows: Reservation[], expected: Reservation, now: number) {
     row.active && row.start > now);
 }
 
-function TransferLookup() {
+function TransferLookup({ realm }: { realm: string }) {
   const [input, setInput] = useState("");
   const [invalid, setInvalid] = useState(false);
 
   function open(event: FormEvent) {
     event.preventDefault();
     const id = positiveId(input);
-    if (id) window.location.assign(transferHref(id));
+    if (id) window.location.assign(transferHref(id, realm));
     else setInvalid(true);
   }
 
@@ -131,23 +133,23 @@ function TransferLookup() {
   </aside>;
 }
 
-function BookingPicker({ clinic, rows, selection, select, index, clinicHref, empty, disabled }: {
+function BookingPicker({ clinic, rows, selection, select, index, clinicHref, empty, disabled, realm }: {
   clinic: Clinic; rows: Reservation[]; selection?: Reservation; select: (row?: Reservation) => void;
-  index: 0 | 1; clinicHref: ClinicHref; empty: string; disabled: boolean;
+  index: 0 | 1; clinicHref: ClinicHref; empty: string; disabled: boolean; realm: string;
 }) {
   const id = `transfer-booking-${index}`;
   const available = rows.some(row => row.id === selection?.id && row.revision === selection.revision);
   return <div className="transfer-booking">
     <div className="transfer-clinic-label">
-      <label htmlFor={id}>{index === 0 ? "Your booking" : "Their booking"}</label>
-      <a href={clinicHref(clinic.id)}>Clinic #{clinic.id}</a>
+      <label htmlFor={id}>{index === 0 ? "Your booking" : realm === RELEASE_REALM ? "Destination appointment" : "Their booking"}</label>
+      <a href={clinicHref(clinic.id)}>{clinicLabel(clinic.id, realm)}</a>
     </div>
     <select id={id} disabled={disabled || !rows.length || !clinic.accepted} value={available ? String(selection?.id) : ""}
       aria-describedby={`${id}-help`}
       onChange={event => select(rows.find(row => String(row.id) === event.target.value))}>
       <option value="">{clinic.accepted ? "Choose a booking" : "Clinic awaiting desk acceptance"}</option>
       {rows.map(row => <option key={row.id} value={row.id}>
-        {row.alias || shortAddress(row.holder)} · {deadlineTime(row.start)} · #{row.id}
+        {row.holder ? row.alias || shortAddress(row.holder) : "Open appointment"} · {deadlineTime(row.start)} · #{row.id}
       </option>)}
     </select>
     <p className="caption" id={`${id}-help`}>{selection && !available ? "That booking changed. Pick an appointment again." :
@@ -156,24 +158,24 @@ function BookingPicker({ clinic, rows, selection, select, index, clinicHref, emp
   </div>;
 }
 
-function BookingOutcome({ leg, clinicHref, settled = false }: { leg: TransferLeg; clinicHref: ClinicHref; settled?: boolean }) {
+function BookingOutcome({ leg, clinicHref, realm, settled = false }: { leg: TransferLeg; clinicHref: ClinicHref; realm: string; settled?: boolean }) {
   const { clinic, before, after } = leg;
   return <article className="transfer-outcome">
     <div className="transfer-clinic-label">
-      <a href={clinicHref(clinic)}>Clinic #{clinic} <span aria-hidden="true">↗</span></a>
+      <a href={clinicHref(clinic)}>{clinicLabel(clinic, realm)} <span aria-hidden="true">↗</span></a>
       <span className="caption">Booking #{before.id}</span>
     </div>
     <h3>{deadlineTime(before.start)}</h3>
     <p className="caption">Issued by <span title={before.issuer}>{shortAddress(before.issuer)}</span></p>
     <dl className="transfer-holder-list">
-      <div><dt>{settled ? "Previous holder" : "Proposed from"}</dt><dd title={before.holder}>{before.alias || shortAddress(before.holder)}</dd></div>
-      <div><dt>{settled ? "Holder at settlement" : "Proposed to"}</dt><dd title={after.holder}>{after.alias || shortAddress(after.holder)}</dd></div>
+      <div><dt>{settled ? "Previous holder" : "Proposed from"}</dt><dd title={before.holder}>{before.holder ? before.alias || shortAddress(before.holder) : "Open appointment"}</dd></div>
+      <div><dt>{settled ? "Holder at settlement" : "Proposed to"}</dt><dd title={after.holder}>{after.holder ? after.alias || shortAddress(after.holder) : "Open appointment"}</dd></div>
     </dl>
     <p className="caption">Revision {before.revision} <span aria-label="to">→</span> {after.revision}</p>
   </article>;
 }
 
-function CreateTransfer({ wallet, refresh, clinicHref }: Omit<TransferProps, "id" | "clinicHref"> & { clinicHref: ClinicHref }) {
+function CreateTransfer({ wallet, refresh, clinicHref, realm }: { wallet: Wallet; refresh: number; clinicHref: ClinicHref; realm: string }) {
   const [fromInput, setFromInput] = useState(() => new URLSearchParams(window.location.search).get("clinic") ?? "");
   const [toInput, setToInput] = useState("");
   const [lookup, setLookup] = useState<Lookup>();
@@ -193,7 +195,7 @@ function CreateTransfer({ wallet, refresh, clinicHref }: Omit<TransferProps, "id
     if (!lookup) return;
     let active = true;
     setLoading(true);
-    loadPair(lookup).then(result => {
+    loadPair(lookup, realm).then(result => {
       if (!active) return;
       setPair(result);
       setPairError("");
@@ -203,7 +205,19 @@ function CreateTransfer({ wallet, refresh, clinicHref }: Omit<TransferProps, "id
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [lookup, refresh, attempt]);
+  }, [lookup, refresh, attempt, realm]);
+
+  function clearLookup() {
+    setLookup(undefined);
+    setLookupError("");
+    setPairError("");
+    setActionError("");
+    setPair(undefined);
+    setFrom(undefined);
+    setTo(undefined);
+    setCreatedId(undefined);
+    setLoading(false);
+  }
 
   function find(event: FormEvent) {
     event.preventDefault();
@@ -226,10 +240,10 @@ function CreateTransfer({ wallet, refresh, clinicHref }: Omit<TransferProps, "id
 
   const address = wallet.account?.address;
   const rowsFrom = pair ? eligibleAppointments(pair.rosters[0], pair.tip.time)
-    .filter(row => !address || row.holder === address) : [];
+    .filter(row => row.holder && (!address || row.holder === address)) : [];
   const rowsTo = pair ? eligibleAppointments(pair.rosters[1], pair.tip.time) : [];
   const expiry = pair && from && to ? transferDeadline(pair, from, to) : 0;
-  const issue = pair && from && to ? pairIssue(pair, from, to, expiry) : undefined;
+  const issue = pair && from && to ? pairIssue(pair, from, to, expiry, realm) : undefined;
   const selectionCurrent = Boolean(pair && from && to &&
     unchanged(rowsFrom, from, pair.tip.time) && unchanged(rowsTo, to, pair.tip.time));
   const canPropose = selectionCurrent && from?.holder === address && !issue &&
@@ -241,7 +255,7 @@ function CreateTransfer({ wallet, refresh, clinicHref }: Omit<TransferProps, "id
     setReviewExpiry(expiry);
     setActionError("");
     try {
-      const fresh = await loadPair(lookup);
+      const fresh = await loadPair(lookup, realm);
       setPair(fresh);
       const source = unchanged(fresh.rosters[0], from, fresh.tip.time);
       const target = unchanged(fresh.rosters[1], to, fresh.tip.time);
@@ -249,14 +263,14 @@ function CreateTransfer({ wallet, refresh, clinicHref }: Omit<TransferProps, "id
         setActionError("A selected booking changed. Review the latest clinic rosters and choose again.");
         return;
       }
-      const reason = pairIssue(fresh, source, target, expiry);
+      const reason = pairIssue(fresh, source, target, expiry, realm);
       if (reason) {
         setActionError(reason);
         return;
       }
       const result = await wallet.send("ProposeTransfer", [
         lookup.from, source.id, source.revision, lookup.to, target.id, target.revision, expiry,
-      ], "Transfer proposal", undefined, TRANSFER_REALM);
+      ], "Transfer proposal", undefined, realm);
       if (result?.returnID) setCreatedId(result.returnID);
     } catch (error) {
       setActionError(errorMessage(error));
@@ -270,25 +284,26 @@ function CreateTransfer({ wallet, refresh, clinicHref }: Omit<TransferProps, "id
     <header className="page-head transfer-page-head">
       <div>
         <h1>Cross-clinic transfers</h1>
-        <p className="muted">Exchange bookings across two clinics with approval from both holders and both issuing desks.</p>
+        <p className="muted">{realm === RELEASE_REALM ? "Swap bookings or move to an open appointment. The holders and both issuing desks approve the exact change." :
+          "Exchange bookings across two clinics with approval from both holders and both issuing desks."}</p>
       </div>
-      <a className="button secondary" href="/v2/new">Create a transfer-ready clinic</a>
+      <a className="button secondary" href={realm === RELEASE_REALM ? "/v3/new" : "/v2/new"}>Create a transfer-ready clinic</a>
     </header>
     <div className="transfer-layout">
       <section className="panel">
         <h2>Find the two clinics</h2>
-        <p className="muted">Use the IDs from the clinics’ booking pages. Each holder must be enrolled at the other clinic.</p>
+        <p className="muted">Use {realm === RELEASE_REALM ? "V3" : "V2"} clinic numbers. Each incoming holder must be enrolled at the destination.</p>
         <form className="form" onSubmit={find}>
           <div className="transfer-grid">
             <label>Your clinic ID
               <input type="text" inputMode="numeric" value={fromInput} required disabled={checking}
                 aria-describedby={lookupError ? "transfer-clinic-error" : undefined} aria-invalid={Boolean(lookupError) || undefined}
-                onChange={event => { setFromInput(event.target.value); setLookupError(""); }} />
+                onChange={event => { setFromInput(event.target.value); clearLookup(); }} />
             </label>
             <label>Their clinic ID
               <input type="text" inputMode="numeric" value={toInput} required disabled={checking}
                 aria-describedby={lookupError ? "transfer-clinic-error" : undefined} aria-invalid={Boolean(lookupError) || undefined}
-                onChange={event => { setToInput(event.target.value); setLookupError(""); }} />
+                onChange={event => { setToInput(event.target.value); clearLookup(); }} />
             </label>
           </div>
           {lookupError && <p className="form-message" id="transfer-clinic-error" role="alert">{lookupError}</p>}
@@ -306,18 +321,18 @@ function CreateTransfer({ wallet, refresh, clinicHref }: Omit<TransferProps, "id
           {(!pair.clinics[0].accepted || !pair.clinics[1].accepted) &&
             <p className="notice">Both clinic desks must accept each clinic before holders can transfer bookings.</p>}
           <div className="transfer-grid">
-            <BookingPicker clinic={pair.clinics[0]} rows={rowsFrom} selection={from} index={0} clinicHref={clinicHref}
+            <BookingPicker clinic={pair.clinics[0]} rows={rowsFrom} selection={from} index={0} clinicHref={clinicHref} realm={realm}
               disabled={checking || loading}
               select={row => { setFrom(row); setActionError(""); setCreatedId(undefined); }}
               empty={address ? "This wallet has no active upcoming booking here." : "No active upcoming bookings here."} />
-            <BookingPicker clinic={pair.clinics[1]} rows={rowsTo} selection={to} index={1} clinicHref={clinicHref}
+            <BookingPicker clinic={pair.clinics[1]} rows={rowsTo} selection={to} index={1} clinicHref={clinicHref} realm={realm}
               disabled={checking || loading}
               select={row => { setTo(row); setActionError(""); setCreatedId(undefined); }} empty="No active upcoming bookings here." />
           </div>
           {selectionCurrent && from && to && (issue ? <p className="notice">{issue}</p> : <>
             <div className="transfer-grid transfer-preview" aria-label="Proposed booking changes">
-              <BookingOutcome leg={previewLeg(pair.clinics[0], from, to)} clinicHref={clinicHref} />
-              <BookingOutcome leg={previewLeg(pair.clinics[1], to, from)} clinicHref={clinicHref} />
+              <BookingOutcome leg={previewLeg(pair.clinics[0], from, to)} clinicHref={clinicHref} realm={realm} />
+              <BookingOutcome leg={previewLeg(pair.clinics[1], to, from)} clinicHref={clinicHref} realm={realm} />
             </div>
             <div className="transfer-deadline">
               <strong>Approve and settle before</strong>
@@ -334,12 +349,14 @@ function CreateTransfer({ wallet, refresh, clinicHref }: Omit<TransferProps, "id
           {!address && <p className="caption">Connect the wallet holding the booking you want to give.</p>}
         </section>}
       </section>
-      <TransferLookup />
+      <TransferLookup realm={realm} />
     </div>
   </>;
 }
 
-function TransferDetail({ id, wallet, refresh, clinicHref }: { id: number; wallet: Wallet; refresh: number; clinicHref: ClinicHref }) {
+function TransferDetail({ id, wallet, refresh, clinicHref, realm, readOnly }: {
+  id: number; wallet: Wallet; refresh: number; clinicHref: ClinicHref; realm: string; readOnly: boolean;
+}) {
   const [snapshot, setSnapshot] = useState<TransferSnapshot>();
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -355,13 +372,13 @@ function TransferDetail({ id, wallet, refresh, clinicHref }: { id: number; walle
     async function reload() {
       const request = ++requestSerial.current;
       try {
-        const result = await loadTransfer(id);
+        const result = await loadTransfer(id, realm);
         if (!active) return;
         if (request === requestSerial.current) {
           setSnapshot(result);
           setError("");
         }
-        if (result.transfer.state === "open" || result.receiptError) timer = setTimeout(reload, 12_000);
+        if (result.transfer.state === "open" || result.transfer.state === "blocked" || result.receiptError) timer = setTimeout(reload, 12_000);
       } catch (failure) {
         if (!active) return;
         if (request === requestSerial.current) setError(errorMessage(failure));
@@ -370,10 +387,10 @@ function TransferDetail({ id, wallet, refresh, clinicHref }: { id: number; walle
     }
     void reload();
     return () => { active = false; clearTimeout(timer); };
-  }, [id, refresh, attempt]);
+  }, [id, refresh, attempt, realm]);
 
   async function copy() {
-    const url = new URL(transferHref(id), window.location.origin).href;
+    const url = new URL(transferHref(id, realm), window.location.origin).href;
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
@@ -384,11 +401,12 @@ function TransferDetail({ id, wallet, refresh, clinicHref }: { id: number; walle
 
   const transfer = snapshot?.transfer;
   const expiryReached = Boolean(snapshot && transfer && snapshot.tip.time >= transfer.expiry);
-  const state = transfer?.state === "open" && expiryReached ? "expired" : transfer?.state;
+  const state = (transfer?.state === "open" || transfer?.state === "blocked") && expiryReached ? "expired" : transfer?.state;
   const address = wallet.account?.address;
   const own = transfer?.participants.filter(participant => participant.account === address) ?? [];
   const approved = transfer?.participants.filter(participant => participant.approved).length ?? 0;
-  const canAct = wallet.ready && own.length > 0 && state === "open" && !checking && !error;
+  const actionable = !readOnly && (state === "open" || state === "blocked");
+  const canAct = wallet.ready && own.length > 0 && actionable && !checking && !error;
   const isProposer = transfer?.proposer === address;
   const isDesk = own.some(participant => participant.role === 2 || participant.role === 3);
 
@@ -399,17 +417,19 @@ function TransferDetail({ id, wallet, refresh, clinicHref }: { id: number; walle
     setConfirm(undefined);
     const request = ++requestSerial.current;
     try {
-      const latest = await loadTransfer(id);
+      const latest = await loadTransfer(id, realm);
       if (request === requestSerial.current) setSnapshot(latest);
       const current = latest.transfer;
-      if (current.state !== "open" || latest.tip.time >= current.expiry) return;
+      const canChangeConsent = action === "WithdrawTransfer" || action === "CancelTransfer" ||
+        (action === "ApproveTransfer" && seenApproval);
+      if ((current.state !== "open" && !(current.state === "blocked" && canChangeConsent)) || latest.tip.time >= current.expiry) return;
       const participant = current.participants.find(item => item.role === role);
       if (role !== undefined && (!participant || participant.account !== address || participant.approved !== seenApproval)) return;
       if (action === "SettleTransfer" && (!current.participants.every(item => item.approved) ||
           !current.participants.some(item => item.account === address))) return;
       if (action === "WithdrawTransfer" && current.proposer !== address) return;
       if (action === "CancelTransfer" && !current.participants.some(item => item.role >= 2 && item.account === address)) return;
-      await wallet.send(action, role === undefined ? [id] : [id, role, !seenApproval], description, undefined, TRANSFER_REALM);
+      await wallet.send(action, role === undefined ? [id] : [id, role, !seenApproval], description, undefined, realm);
     } catch (failure) {
       if (request === requestSerial.current) setError(errorMessage(failure));
     } finally {
@@ -420,7 +440,7 @@ function TransferDetail({ id, wallet, refresh, clinicHref }: { id: number; walle
   return <>
     <header className="page-head transfer-page-head">
       <div>
-        <a href="/transfers" className="caption">← Cross-clinic transfers</a>
+        <a href={transferRoot(realm)} className="caption">← Cross-clinic transfers</a>
         <h1>Transfer #{id}</h1>
         {state && <p className="muted">{stateNotes[state]}</p>}
       </div>
@@ -434,7 +454,7 @@ function TransferDetail({ id, wallet, refresh, clinicHref }: { id: number; walle
     </header>
     {copied && <p role="status" className="notice">Transfer link copied.</p>}
     {showLink && <label className="transfer-share">Share this transfer link
-      <input readOnly value={new URL(transferHref(id), window.location.origin).href} onFocus={event => event.target.select()} />
+      <input readOnly value={new URL(transferHref(id, realm), window.location.origin).href} onFocus={event => event.target.select()} />
     </label>}
     {error && <p className="notice error" role="alert">{error}</p>}
     {!transfer && !error && <p className="notice" role="status">Loading transfer from Onyx…</p>}
@@ -444,7 +464,7 @@ function TransferDetail({ id, wallet, refresh, clinicHref }: { id: number; walle
           <h2>{state === "settled" ? "Settlement receipt" : "Appointment exchange"}</h2>
           <span className={`tag${state === "settled" ? " confirmed" : ""}`}>{stateLabels[state]}</span>
         </div>
-        {state === "open" && <p className="transfer-time muted">Approve and settle before <strong>{deadlineTime(transfer.expiry)}</strong></p>}
+        {(state === "open" || state === "blocked") && <p className="transfer-time muted">Approval cutoff <strong>{deadlineTime(transfer.expiry)}</strong></p>}
         {snapshot?.receipt && <p className="transfer-time muted">
           Settled {deadlineTime(snapshot.receipt.time)} · <a href={blockLink(snapshot.receipt.height)} target="_blank" rel="noreferrer">
             Block {snapshot.receipt.height.toLocaleString()}
@@ -453,13 +473,13 @@ function TransferDetail({ id, wallet, refresh, clinicHref }: { id: number; walle
         {snapshot?.receiptError && <p className="notice error" role="alert">Onyx confirmed settlement. Receipt unavailable. {snapshot.receiptError}</p>}
         <div className="transfer-grid">
           {(snapshot?.receipt?.legs ?? transfer.legs).map(leg =>
-            <BookingOutcome key={leg.clinic} leg={leg} clinicHref={clinicHref} settled={Boolean(snapshot?.receipt)} />)}
+            <BookingOutcome key={leg.clinic} leg={leg} clinicHref={clinicHref} realm={realm} settled={Boolean(snapshot?.receipt)} />)}
         </div>
       </section>
       {state !== "closed" && <section className="panel transfer-approvals">
         <div className="transfer-panel-head">
           <h2>Approvals</h2>
-          <span className="tag">{approved} of 4 approved</span>
+          <span className="tag">{approved} of {transfer.participants.length} approved</span>
         </div>
         <ul className="transfer-roles">
           {transfer.participants.map(participant => {
@@ -474,7 +494,7 @@ function TransferDetail({ id, wallet, refresh, clinicHref }: { id: number; walle
                   {shortAddress(participant.account)}{isOwn && " · Your wallet"}
                 </div>
               </div>
-              {state === "open" && isOwn ? <button type="button" className="button secondary" disabled={!canAct}
+              {actionable && isOwn && (state === "open" || participant.approved) ? <button type="button" className="button secondary" disabled={!canAct}
                 aria-label={`${verb} as ${label.toLowerCase()}`}
                 onClick={() => void act("ApproveTransfer", participant.approved ? "Revoke approval" : "Approve transfer",
                   participant.role, participant.approved)}>
@@ -483,15 +503,15 @@ function TransferDetail({ id, wallet, refresh, clinicHref }: { id: number; walle
             </li>;
           })}
         </ul>
-        {state === "open" && <div className="transfer-actions">
+        {actionable && <div className="transfer-actions">
           {!address && <button type="button" className="button secondary" onClick={() => void wallet.connect()}>Connect wallet</button>}
-          {address && own.length === 0 && <p className="caption">Only the two holders and the original issuing desks can take action here.</p>}
-          {own.length > 0 && <>
-            <button type="button" className="button primary" disabled={!canAct || approved !== 4}
+          {address && own.length === 0 && <p className="caption">Only the approval roles listed above can take action.</p>}
+          {own.length > 0 && state === "open" && <>
+            <button type="button" className="button primary" disabled={!canAct || approved !== transfer.participants.length}
               onClick={() => void act("SettleTransfer", "Settle transfer")}>
               Settle both bookings
             </button>
-            {approved !== 4 && <p className="caption">All four approvals are required before settlement.</p>}
+            {approved !== transfer.participants.length && <p className="caption">All listed approvals are required before settlement.</p>}
           </>}
           <div className="button-row">
             {isProposer && <button type="button" className="button secondary" disabled={!canAct}
@@ -515,9 +535,11 @@ function TransferDetail({ id, wallet, refresh, clinicHref }: { id: number; walle
   </>;
 }
 
-export function Transfers({ id, wallet, refresh, clinicHref = defaultClinicHref }: TransferProps) {
+export function Transfers({ id, wallet, refresh, realm = TRANSFER_REALM, readOnly = false }: TransferProps) {
+  const clinicHref = (clinic: number) => linkToClinic(clinic, realm);
   return <div className="transfer-view">
-    {id === undefined ? <CreateTransfer wallet={wallet} refresh={refresh} clinicHref={clinicHref} /> :
-      <TransferDetail key={id} id={id} wallet={wallet} refresh={refresh} clinicHref={clinicHref} />}
+    {id !== undefined ? <TransferDetail key={`${realm}:${id}`} id={id} wallet={wallet} refresh={refresh} clinicHref={clinicHref}
+      realm={realm} readOnly={readOnly} /> : readOnly ? <TransferLookup realm={realm} /> :
+      <CreateTransfer wallet={wallet} refresh={refresh} clinicHref={clinicHref} realm={realm} />}
   </div>;
 }
