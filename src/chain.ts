@@ -1,6 +1,7 @@
 export const NETWORK = "onyx-1";
 export const RPC = import.meta.env?.VITE_ONYX_RPC || "https://rpc.onyx.testnets.gno.land";
 export const REALM = "gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotswitch";
+export const TRANSFER_REALM = `${REALM}/v2`;
 export const PACKAGE_STATUS = `https://gpas.onyx.testnets.gno.land/?path=${REALM}`;
 export const GNOWEB = `https://onyx.testnets.gno.land/${REALM.slice("gno.land/".length)}`;
 
@@ -147,8 +148,8 @@ export async function rpc<T>(method: string, params: Record<string, string | num
 }
 
 type QueryResponse = { response: { ResponseBase: { Data?: string; Error?: { "@type"?: string }; Log?: string } } };
-async function evaluate(expression: string) {
-  const data = "0x" + asHex(new TextEncoder().encode(`${REALM}.${expression}`));
+export async function evaluate(expression: string, realm = REALM) {
+  const data = "0x" + asHex(new TextEncoder().encode(`${realm}.${expression}`));
   const { response } = await rpc<QueryResponse>("abci_query", { path: '"vm/qeval_json"', data });
   const reply = response.ResponseBase;
   if (reply.Error?.["@type"] === "/vm.InvalidPkgPathError") throw new ChainError("The Onyx realm is awaiting activation.");
@@ -160,10 +161,10 @@ async function evaluate(expression: string) {
   return decodeResponse(JSON.parse(new TextDecoder().decode(bytesFromBase64(reply.Data))));
 }
 
-export const readClinic = async (id: number) => parseClinic(await evaluate(`Clinic(${id})`));
-export const readRoster = async (id: number) => list(await evaluate(`Roster(${id})`)).map(parseReservation);
-export const readProposal = async (clinic: number, id: number) => parseProposal(await evaluate(`Proposal(${clinic},${id})`));
-export const readReceipt = async (clinic: number, id: number) => parseReceipt(await evaluate(`Receipt(${clinic},${id})`));
+export const readClinic = async (id: number, realm = REALM) => parseClinic(await evaluate(`Clinic(${id})`, realm));
+export const readRoster = async (id: number, realm = REALM) => list(await evaluate(`Roster(${id})`, realm)).map(parseReservation);
+export const readProposal = async (clinic: number, id: number, realm = REALM) => parseProposal(await evaluate(`Proposal(${clinic},${id})`, realm));
+export const readReceipt = async (clinic: number, id: number, realm = REALM) => parseReceipt(await evaluate(`Receipt(${clinic},${id})`, realm));
 
 export interface Tip { height: number; time: number }
 export async function readTip(): Promise<Tip> {
@@ -183,7 +184,8 @@ export interface PendingTx {
   account: string;
   action: string;
   clinic?: number;
-  creation?: "clinic" | "proposal";
+  realm?: string;
+  creation?: "clinic" | "proposal" | "transfer";
 }
 export const blockLink = (height: number) => `${RPC}/block?height=${height}`;
 export const resultLink = (height: number) => `${RPC}/block_results?height=${height}`;
@@ -227,10 +229,11 @@ export async function findResult(pending: PendingTx): Promise<{ ref: TxRef; erro
 
 export function walletError(raw: string) {
   const reasons: [RegExp, string][] = [
+    [/both holders and both issuers must approve/i, "Both teams and both issuing desks must approve before the transfer can settle."],
     [/all holders must approve/i, "Every team must approve this proposal before it can settle."],
     [/draft changed/i, "The clinic draft changed. Review the latest version and try again."],
-    [/slot changed|proposal is stale/i, "A booking changed. Review the current roster before creating a fresh proposal."],
-    [/expired|invalid expiry/i, "The approval deadline passed or is outside this clinic’s window."],
+    [/slot changed|proposal is stale|appointment changed since preview|transfer is stale/i, "A booking changed. Review the current roster before creating a fresh proposal."],
+    [/expired|invalid (transfer )?expiry/i, "The approval deadline passed or is outside the clinic window."],
     [/insufficient|deposit/i, "This wallet needs more Onyx faucet funds for fees and storage."],
     [/rejected|denied|cancelled|canceled/i, "Adena declined the request. You can try again."],
     [/open proposal/i, "Withdraw or finish your current proposal before creating another."],

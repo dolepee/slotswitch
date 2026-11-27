@@ -1,0 +1,82 @@
+.transfer-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.transfer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.transfer-panel-head, .transfer-clinic-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.transfer-panel-head { margin-bottom: 14px; }
+.transfer-page-head .button { flex-shrink: 0; }
+.transfer-lookup input, .transfer-booking select, .transfer-share input { width: 100%; }
+.transfer-booking select { margin-block: 5px; }
+
+.transfer-bookings {
+  padding-top: 22px;
+  margin-top: 22px;
+  border-top: 1px solid var(--line);
+}
+
+.transfer-actions { margin-top: 15px; }
+.transfer-actions .caption { margin-top: 8px; }
+.transfer-actions .button-row:not(:empty) { margin-top: 10px; }
+.transfer-deadline, .transfer-confirm {
+  display: grid;
+  gap: 5px;
+  padding: 12px 14px;
+  margin-top: 16px;
+  border-radius: 8px;
+  background: var(--soft);
+}
+.transfer-deadline span, .transfer-confirm p { color: var(--subtle); font-size: .88rem; }
+.transfer-time { margin: 0 0 13px; }
+.transfer-share { display: grid; gap: 5px; margin-bottom: 12px; }
+.transfer-preview { margin-top: 14px; }
+
+.transfer-outcome {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--soft);
+  overflow-wrap: anywhere;
+}
+.transfer-outcome h3 { margin: 4px 0 0; font-size: .98rem; line-height: 1.35; }
+.transfer-holder-list { display: grid; gap: 8px; margin: 8px 0; }
+.transfer-holder-list dt { color: var(--subtle); font-size: .8rem; }
+.transfer-holder-list dd { margin: 0; font-weight: 670; }
+
+.transfer-roles { list-style: none; margin: 0; padding: 0; }
+.transfer-roles li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 62px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.transfer-roles li:first-child { border-top: 1px solid var(--line); }
+.transfer-roles li strong { font-size: .89rem; }
+
+@media (max-width: 820px) {
+  .transfer-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 530px) {
+  .transfer-grid { grid-template-columns: minmax(0, 1fr); }
+  .transfer-panel-head, .transfer-clinic-label { align-items: flex-start; }
+}

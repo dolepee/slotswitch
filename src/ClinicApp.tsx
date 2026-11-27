@@ -1,21 +1,38 @@
 import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { GNOWEB, NETWORK, blockLink, deadlineTime, localTime, readClinic, readProposal, readReceipt, readRoster, readTip, shortAddress } from "./chain.ts";
+import { GNOWEB, NETWORK, REALM, TRANSFER_REALM, blockLink, deadlineTime, evaluate, localTime, readClinic, readProposal, readReceipt, readRoster, readTip, shortAddress } from "./chain.ts";
 import type { Clinic, Proposal, Receipt, Reservation } from "./chain.ts";
 import { addressPattern, lastProposal, proposalStoragePrefix } from "./wallet.ts";
 import type { Wallet } from "./wallet.ts";
 
 type ClinicData = { clinic: Clinic; roster: Reservation[]; chainTime: number; proposal?: Proposal; receipt?: Receipt };
 
-export function clinicHref(id: number) { return "/clinic/" + id; }
-export function proposalHref(clinic: number, id: number) { return clinicHref(clinic) + "/proposal/" + id; }
+export function clinicHref(id: number, realm = REALM) { return `${realm === TRANSFER_REALM ? "/v2" : ""}/clinic/${id}`; }
+export function proposalHref(clinic: number, id: number, realm = REALM) { return clinicHref(clinic, realm) + "/proposal/" + id; }
 const zoned = (value: FormDataEntryValue | null) => Math.floor(Date.parse(String(value) + ":00+01:00") / 1000);
 const deskLabel = (clinic: Clinic, issuer: string) => issuer === clinic.issuers[0] ? "Desk A" : "Desk B";
 
-export function NewClinic({ wallet }: { wallet: Wallet }) {
+export function NewClinic({ wallet, realm = REALM }: { wallet: Wallet; realm?: string }) {
   const [message, setMessage] = useState("");
+  const [realmCheck, setRealmCheck] = useState(realm === TRANSFER_REALM ? "Checking the transfer realm on Onyx." : "");
+  useEffect(() => {
+    if (realm !== TRANSFER_REALM) return;
+    let active = true;
+    async function check() {
+      try {
+        await evaluate("Transfer(0)", realm);
+        if (active) setRealmCheck("");
+      } catch (reason) {
+        if (active) setRealmCheck(reason instanceof Error ? reason.message : "The transfer realm is unavailable.");
+      }
+    }
+    void check();
+    const poll = window.setInterval(check, 15000);
+    return () => { active = false; window.clearInterval(poll); };
+  }, [realm]);
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (realmCheck) return;
     setMessage("");
     const values = new FormData(event.currentTarget);
     const address = String(values.get("desk")).trim();
@@ -40,7 +57,7 @@ export function NewClinic({ wallet }: { wallet: Wallet }) {
   }
   return <section className="panel narrow">
     <p className="kicker">DESK SETUP</p>
-    <h1>Create a clinic</h1>
+    <h1>{realm === TRANSFER_REALM ? "Create a transfer clinic" : "Create a clinic"}</h1>
     <p className="muted">Invite the second desk and set the window for your appointments. Times are in WAT.</p>
     {wallet.creation?.kind === "clinic" ? <p className="muted">Open the confirmed clinic to enroll teams.</p> :
       <form className="form" onSubmit={create}>
@@ -51,8 +68,9 @@ export function NewClinic({ wallet }: { wallet: Wallet }) {
         </div>
         <label>Exchange cutoff<input type="datetime-local" name="cutoff" required /></label>
         {message && <p id="create-message" role="status" className="form-message">{message}</p>}
+        {realmCheck && <p role="status" className="muted">{realmCheck}</p>}
         <div className="button-row clinic-setup-connect">
-          <button className="button primary" disabled={!wallet.ready}>Create draft</button>
+          <button className="button primary" disabled={!wallet.ready || Boolean(realmCheck)}>Create draft</button>
           {wallet.account?.chainId !== NETWORK && <button className="button secondary" type="button" onClick={wallet.connect} disabled={wallet.busy}>
             {wallet.account ? "Reconnect Adena on Onyx" : "Connect Adena to create"}
           </button>}
@@ -61,7 +79,9 @@ export function NewClinic({ wallet }: { wallet: Wallet }) {
   </section>;
 }
 
-export function ClinicPage({ id, proposalId, refresh, wallet }: { id: number; proposalId?: number; refresh: number; wallet: Wallet }) {
+export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM }: {
+  id: number; proposalId?: number; refresh: number; wallet: Wallet; realm?: string;
+}) {
   const [data, setData] = useState<ClinicData>();
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
@@ -70,9 +90,9 @@ export function ClinicPage({ id, proposalId, refresh, wallet }: { id: number; pr
     async function read() {
       try {
         const [clinic, roster, proposal, tip] = await Promise.all([
-          readClinic(id), readRoster(id), proposalId ? readProposal(id, proposalId) : undefined, readTip(),
+          readClinic(id, realm), readRoster(id, realm), proposalId ? readProposal(id, proposalId, realm) : undefined, readTip(),
         ]);
-        const receipt = proposal?.state === "settled" ? await readReceipt(id, proposal.id) : undefined;
+        const receipt = proposal?.state === "settled" ? await readReceipt(id, proposal.id, realm) : undefined;
         if (alive) { setData({ clinic, roster, chainTime: tip.time, proposal, receipt }); setError(""); }
       } catch (reason) {
         if (alive) setError(reason instanceof Error ? reason.message : "Onyx could not load this clinic.");
@@ -81,7 +101,7 @@ export function ClinicPage({ id, proposalId, refresh, wallet }: { id: number; pr
     void read();
     const poll = window.setInterval(read, 15000);
     return () => { alive = false; window.clearInterval(poll); };
-  }, [id, proposalId, refresh]);
+  }, [id, proposalId, refresh, realm]);
 
   if (!data) return <section className="panel narrow" aria-live="polite">
     <h1>{error ? "Clinic unavailable" : "Opening clinic"}</h1>
@@ -98,16 +118,16 @@ export function ClinicPage({ id, proposalId, refresh, wallet }: { id: number; pr
   const teamFirst = clinic.accepted && !isDesk;
   const teamActions = <aside className="clinic-team-actions">
     <Booking booking={myBooking} wallet={wallet} clinic={clinic} />
-    {clinic.accepted && <ClinicExchanges key={`${clinic.id}:${wallet.account?.chainId}:${address}`}
+    {clinic.accepted && <ClinicExchanges key={`${realm}:${clinic.id}:${wallet.account?.chainId}:${address}`}
       clinic={clinic} booking={myBooking} roster={roster} chainTime={chainTime} wallet={wallet}
-      refresh={refresh} canCompose={!exchangeClosed && !error} />}
+      refresh={refresh} canCompose={!exchangeClosed && !error} realm={realm} />}
     {myBooking && exchangeClosed && <p className="notice">The exchange window has closed. Your confirmed appointment is shown above.</p>}
-    {clinic.accepted && <OpenProposal clinicId={clinic.id} />}
+    {clinic.accepted && <OpenProposal clinicId={clinic.id} realm={realm} />}
   </aside>;
 
   async function copyClinicLink() {
     try {
-      await navigator.clipboard.writeText(new URL(clinicHref(id), location.origin).href);
+      await navigator.clipboard.writeText(new URL(clinicHref(id, realm), location.origin).href);
       setCopied("Clinic link copied.");
     } catch { setCopied("Copy this page’s address to share the clinic."); }
   }
@@ -119,10 +139,15 @@ export function ClinicPage({ id, proposalId, refresh, wallet }: { id: number; pr
         <h1>{proposal ? `Exchange #${proposal.id}` : `Clinic #${clinic.id}`}</h1>
         <p className="muted">Clinic starts {deadlineTime(clinic.start)} · Exchange cutoff {deadlineTime(clinic.cutoff)}</p>
       </div>
-      {proposal ? <a className="button secondary" href={clinicHref(id)}>
+      {proposal ? <a className="button secondary" href={clinicHref(id, realm)}>
         {proposal.state === "stale" || proposal.state === "expired" ? "View current roster" : "Back to roster"}
       </a>
-        : <a className="button secondary" href={GNOWEB + ":" + id}>View on Gno ↗</a>}
+        : <div className="button-row clinic-page-actions">
+          {clinic.accepted && !exchangeClosed && (realm === TRANSFER_REALM ?
+            <a className="button primary" href={`/transfers?clinic=${id}`}>Transfer between clinics</a> :
+            <a className="button primary" href={clinicHref(id) + "/recovery"}>Recover schedule</a>)}
+          <a className="button secondary" href={GNOWEB + (realm === TRANSFER_REALM ? "/v2" : "") + ":" + id}>View on Gno ↗</a>
+        </div>}
     </div>
     {error && <p className="notice" role="status">{error} Showing the last confirmed view.</p>}
     {proposal ? <div className="clinic-grid">
@@ -180,14 +205,14 @@ function Booking({ booking, wallet, clinic, showConnect = true }: {
 
 type SavedProposal = { id: number; state: "checking" | "open" | "unavailable" | "terminal" };
 
-function ClinicExchanges({ clinic, booking, roster, chainTime, wallet, refresh, canCompose }: {
+function ClinicExchanges({ clinic, booking, roster, chainTime, wallet, refresh, canCompose, realm }: {
   clinic: Clinic; booking?: Reservation; roster: Reservation[]; chainTime: number;
-  wallet: Wallet; refresh: number; canCompose: boolean;
+  wallet: Wallet; refresh: number; canCompose: boolean; realm: string;
 }) {
   const account = wallet.account?.chainId === NETWORK ? wallet.account.address : undefined;
   const clinicId = clinic.id;
   const [saved, setSaved] = useState<SavedProposal | undefined>(() => {
-    const id = account ? lastProposal(account, clinicId) : undefined;
+    const id = account ? lastProposal(account, clinicId, realm) : undefined;
     return id === undefined ? undefined : { id, state: "checking" };
   });
   const creation = wallet.creation?.kind === "proposal" && wallet.creation.clinic === clinicId ? wallet.creation : undefined;
@@ -197,15 +222,15 @@ function ClinicExchanges({ clinic, booking, roster, chainTime, wallet, refresh, 
     const owner = account;
     let active = true;
     let request = 0;
-    const prefix = proposalStoragePrefix(owner, clinicId);
+    const prefix = proposalStoragePrefix(owner, clinicId, realm);
 
     async function readSaved() {
       const sequence = ++request;
-      const id = lastProposal(owner, clinicId);
+      const id = lastProposal(owner, clinicId, realm);
       if (id === undefined) { setSaved(undefined); return; }
       setSaved(previous => previous?.id === id ? previous : { id, state: "checking" });
       try {
-        const proposal = await readProposal(clinicId, id);
+        const proposal = await readProposal(clinicId, id, realm);
         if (!active || sequence !== request) return;
         if (proposal.clinic !== clinicId || proposal.id !== id) throw new Error("Unexpected proposal.");
         if (proposal.state === "open" && proposal.moves[0]?.holder === owner) {
@@ -232,7 +257,7 @@ function ClinicExchanges({ clinic, booking, roster, chainTime, wallet, refresh, 
       window.clearInterval(poll);
       window.removeEventListener("storage", onStorage);
     };
-  }, [account, clinicId, refresh]);
+  }, [account, clinicId, refresh, realm]);
 
   return <>
     {saved && saved.state !== "terminal" && !creation && <section className="panel compact">
@@ -240,7 +265,7 @@ function ClinicExchanges({ clinic, booking, roster, chainTime, wallet, refresh, 
       {saved.state === "checking" ? <p className="muted" role="status">Checking proposal #{saved.id} on Onyx.</p> : <>
         <p className="muted">{saved.state === "open" ? "Review approvals, share the link, or withdraw this proposal." :
           "Onyx could not load the status of your saved proposal."}</p>
-        <a className="button secondary" href={proposalHref(clinicId, saved.id)}>{saved.state === "open" ?
+        <a className="button secondary" href={proposalHref(clinicId, saved.id, realm)}>{saved.state === "open" ?
           `Open your proposal #${saved.id}` : `Check saved proposal #${saved.id}`}</a>
       </>}
     </section>}
@@ -250,13 +275,13 @@ function ClinicExchanges({ clinic, booking, roster, chainTime, wallet, refresh, 
   </>;
 }
 
-function OpenProposal({ clinicId }: { clinicId: number }) {
+function OpenProposal({ clinicId, realm }: { clinicId: number; realm: string }) {
   return <details className="panel compact proposal-lookup">
     <summary>Open a proposal by number</summary>
-    <form className="form" action={clinicHref(clinicId)} onSubmit={event => {
+    <form className="form" action={clinicHref(clinicId, realm)} onSubmit={event => {
       event.preventDefault();
       const id = Number(new FormData(event.currentTarget).get("proposal"));
-      if (Number.isSafeInteger(id) && id > 0) window.location.assign(proposalHref(clinicId, id));
+      if (Number.isSafeInteger(id) && id > 0) window.location.assign(proposalHref(clinicId, id, realm));
     }}>
       <label>Open proposal number<input name="proposal" type="number" min="1" required placeholder="e.g. 3" /></label>
       <button className="button secondary">Open proposal</button>

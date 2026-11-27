@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { ChainError, NETWORK, REALM, RPC, findResult, normalHash, readTip, walletError } from "./chain.ts";
+import { ChainError, NETWORK, REALM, RPC, TRANSFER_REALM, findResult, normalHash, readTip, walletError } from "./chain.ts";
 import type { PendingTx, TxRef } from "./chain.ts";
 
 type Account = { address: string; chainId: string };
@@ -20,16 +20,16 @@ export const addressPattern = /^g1[02-9ac-hj-np-z]{38}$/;
 const sessionKey = "slotswitch-onyx-pending-v1";
 const creationKey = "slotswitch-onyx-creation-v1";
 
-type Creation = { kind: "clinic"; id: number; account: string } |
-  { kind: "proposal"; id: number; clinic: number; account: string };
+type Creation = { kind: "clinic" | "transfer"; id: number; account: string; realm?: string } |
+  { kind: "proposal"; id: number; clinic: number; account: string; realm?: string };
 const validID = (id: number | undefined): id is number => id !== undefined && Number.isSafeInteger(id) && id > 0;
 
-export function proposalStoragePrefix(account: string, clinic: number) {
-  return `slotswitch-proposal:${NETWORK}:${REALM}:${account}:${clinic}:`;
+export function proposalStoragePrefix(account: string, clinic: number, realm = REALM) {
+  return `slotswitch-proposal:${NETWORK}:${realm}:${account}:${clinic}:`;
 }
 
-export function lastProposal(account: string, clinic: number) {
-  const prefix = proposalStoragePrefix(account, clinic);
+export function lastProposal(account: string, clinic: number, realm = REALM) {
+  const prefix = proposalStoragePrefix(account, clinic, realm);
   try {
     let latest: number | undefined;
     for (const key of Object.keys(localStorage)) {
@@ -41,10 +41,10 @@ export function lastProposal(account: string, clinic: number) {
   } catch { return undefined; }
 }
 
-function rememberProposal({ account, clinic, id }: Extract<Creation, { kind: "proposal" }>) {
-  const prefix = proposalStoragePrefix(account, clinic);
+function rememberProposal({ account, clinic, id, realm = REALM }: Extract<Creation, { kind: "proposal" }>) {
+  const prefix = proposalStoragePrefix(account, clinic, realm);
   try {
-    const previous = lastProposal(account, clinic);
+    const previous = lastProposal(account, clinic, realm);
     if (previous !== undefined && previous >= id) return;
     localStorage.setItem(prefix + id, "confirmed");
     if (previous !== undefined) localStorage.removeItem(prefix + previous);
@@ -73,7 +73,9 @@ function readCreation(): Creation | null {
   try {
     const value: Creation | null = JSON.parse(sessionStorage.getItem(creationKey) || "null");
     if (!value || !validID(value.id) || !addressPattern.test(value.account)) return null;
-    if (value.kind === "clinic" || (value.kind === "proposal" && validID(value.clinic))) return value;
+    if (value.realm && value.realm !== REALM && value.realm !== TRANSFER_REALM) return null;
+    if (value.kind === "clinic" || (value.kind === "transfer" && value.realm === TRANSFER_REALM) ||
+        (value.kind === "proposal" && validID(value.clinic))) return value;
   } catch { /* The current tab can still track a new creation. */ }
   return null;
 }
@@ -88,7 +90,7 @@ function remember(key: string, value: PendingTx | Creation | null) {
 interface Message { text: string; ref?: TxRef; error?: boolean; installAdena?: boolean }
 type Confirmed = { ref: TxRef; returnID?: number };
 
-export function useWallet(onConfirmed: () => void) {
+export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
   const [account, setAccount] = useState<Account>();
   const [pending, setPending] = useState<PendingTx | null>(readPending);
   const [creation, setCreation] = useState<Creation | null>(readCreation);
@@ -139,8 +141,10 @@ export function useWallet(onConfirmed: () => void) {
         const kind = tx.creation ?? (tx.action === "Clinic draft" ? "clinic" :
           tx.action === "Exchange proposal" ? "proposal" : undefined);
         if (!response.error && validID(id)) {
-          const created: Creation | undefined = kind === "clinic" ? { kind, id, account: tx.account } :
-            kind === "proposal" && validID(tx.clinic) ? { kind, id, clinic: tx.clinic, account: tx.account } : undefined;
+          const realm = tx.realm ?? REALM;
+          const created: Creation | undefined = kind === "clinic" ? { kind, id, account: tx.account, realm } :
+            kind === "proposal" && validID(tx.clinic) ? { kind, id, clinic: tx.clinic, account: tx.account, realm } :
+            kind === "transfer" && realm === TRANSFER_REALM ? { kind, id, account: tx.account, realm } : undefined;
           if (created) {
             if (created.kind === "proposal") rememberProposal(created);
             remember(creationKey, created);
@@ -170,11 +174,12 @@ export function useWallet(onConfirmed: () => void) {
   const restoreConfirmation = useEffectEvent(() => { void refreshPending(); });
   useEffect(() => { restoreConfirmation(); }, []);
 
-  async function send(func: string, args: (string | number | boolean)[], action: string, clinic?: number) {
+  async function send(func: string, args: (string | number | boolean)[], action: string, clinic?: number, realm = defaultRealm) {
     if (busy || pending || !account) return;
     setBusy(true);
     setMessage(undefined);
     try {
+      if (realm !== REALM && realm !== TRANSFER_REALM) throw new ChainError("Unknown SlotSwitch realm.");
       const active = await selectedAccount();
       setAccount(active);
       if (active.chainId !== NETWORK) throw new ChainError("Switch Adena to Onyx before signing.");
@@ -183,15 +188,16 @@ export function useWallet(onConfirmed: () => void) {
       setMessage({ text: `Review ${action.toLowerCase()} in Adena.` });
       const reply = await wallet().DoContract({
         messages: [{ type: "/vm.m_call",
-          value: { caller: active.address, send: "", pkg_path: REALM, func, args: args.map(String) } }],
+          value: { caller: active.address, send: "", pkg_path: realm, func, args: args.map(String) } }],
         networkInfo: { chainId: NETWORK, rpcUrl: RPC },
       });
       if (reply.status !== "success") throw new Error(reply.message || "The wallet did not submit the action.");
       if (!reply.data?.hash) throw new ChainError("Adena returned no transaction hash. Refresh the state before retrying.");
       const lastTip = await readTip().catch(() => tip);
       const tx: PendingTx = { hash: normalHash(reply.data.hash), start: Math.max(tip.height, lastTip.height - 6),
-        hint: Number(reply.data.height) || undefined, account: active.address, action, clinic,
-        creation: func === "Create" ? "clinic" : func === "Propose" ? "proposal" : undefined };
+        hint: Number(reply.data.height) || undefined, account: active.address, action, clinic, realm,
+        creation: func === "Create" ? "clinic" : func === "Propose" ? "proposal" :
+          func === "ProposeTransfer" && realm === TRANSFER_REALM ? "transfer" : undefined };
       remember(sessionKey, tx);
       if (tx.creation) clearCreation();
       setPending(tx);
@@ -206,7 +212,8 @@ export function useWallet(onConfirmed: () => void) {
     }
   }
 
-  const confirmedCreation = !account || account.address === creation?.account ? creation : null;
+  const confirmedCreation = creation && (creation.realm ?? REALM) === defaultRealm &&
+    (!account || account.address === creation.account) ? creation : null;
   return { account, busy, pending, creation: confirmedCreation, clearCreation, message, connect, send, refreshPending,
     ready: account?.chainId === NETWORK && !busy && !pending };
 }
