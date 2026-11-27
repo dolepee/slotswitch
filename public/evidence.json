@@ -1,0 +1,210 @@
+{
+  "chain": "onyx-1",
+  "realm": "gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotswitch",
+  "synthetic": true,
+  "packageSource": {
+    "height": 1404834,
+    "hash": "FC861610855504FDE54CE7E0188FABB35DFE13EF0FAD1C349966456BFE0EBF30",
+    "time": "2026-11-25T15:41:36.063564457Z",
+    "sha256": {
+      "clinic.gno": "b56853395acec3bcc1b6d244dbc14d024f83f91fd5868f1b287e624bba742762",
+      "gnomod.toml": "78ac192e72771be59b9161e2babe3780489eea2c1bb43f2c5c21a61f0460cfc4",
+      "views.gno": "d6d78a9785a9dcdcf3103d8ae1028ee4f1b2275a868f1a9d2befe96b75a9aa03"
+    }
+  },
+  "activation": {
+    "height": 1437036,
+    "hash": "9538EB6C115EB4AF0790C7FAECD604497FC77773E7CF9F29CA035DC90F0B09C5",
+    "time": "2026-11-26T22:55:47.849591499Z"
+  },
+  "recordedAt": 1795764145,
+  "deskAcceptances": [
+    {
+      "height": 1445185,
+      "hash": "220B55F3C7BF9663E140481C3C380B173FDA00876A2D3722D1882F0E24ABDB49"
+    },
+    {
+      "height": 1445641,
+      "hash": "31515960B3243D414B923CBBA19171ACCC304008C9FA763BFC45A5C6D54353C7"
+    }
+  ],
+  "pair": {
+    "clinic": 1,
+    "proposal": 1,
+    "before": [
+      {
+        "id": 1,
+        "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+        "holder": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "alias": "Browser Team A",
+        "start": 1795776780,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 2,
+        "issuer": "g10xpmq29xsk7qf8kmzamarcalxu6vkzdgetqm6l",
+        "holder": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+        "alias": "Browser Team B",
+        "start": 1795777680,
+        "revision": 1,
+        "active": true
+      }
+    ],
+    "after": [
+      {
+        "id": 1,
+        "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+        "holder": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+        "alias": "Browser Team B",
+        "start": 1795776780,
+        "revision": 2,
+        "active": true
+      },
+      {
+        "id": 2,
+        "issuer": "g10xpmq29xsk7qf8kmzamarcalxu6vkzdgetqm6l",
+        "holder": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "alias": "Browser Team A",
+        "start": 1795777680,
+        "revision": 2,
+        "active": true
+      }
+    ],
+    "approvals": [
+      {
+        "height": 1445215,
+        "hash": "B7B006706EACBBEECC9395193F2F96E81D755772A09C3639B415FFA5AB10F087",
+        "alias": "Browser Team A"
+      },
+      {
+        "height": 1445224,
+        "hash": "835D92CC00D88B89EAE9D352B2705985525F370C1EE5D36F68D8058148D3DE85",
+        "alias": "Browser Team B"
+      }
+    ],
+    "settlement": {
+      "height": 1445231,
+      "hash": "7DE1B7FC6C39EFF27F47E90EDC68A8A4C4E6A51A078301F601FE3617234369AF"
+    }
+  },
+  "rotation": {
+    "clinic": 2,
+    "proposal": 1,
+    "before": [
+      {
+        "id": 1,
+        "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+        "holder": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "alias": "Team A",
+        "start": 1795856400,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 2,
+        "issuer": "g10xpmq29xsk7qf8kmzamarcalxu6vkzdgetqm6l",
+        "holder": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+        "alias": "Team B",
+        "start": 1795857300,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 3,
+        "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+        "holder": "g1cxwfnv33s4rz3ggcdl58pyaz0svhr9x9v3l4h3",
+        "alias": "Team C",
+        "start": 1795858200,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 4,
+        "issuer": "g10xpmq29xsk7qf8kmzamarcalxu6vkzdgetqm6l",
+        "holder": "g18z5krhfz5l77d3vl3havm6gtnwudsj9rx4s5rm",
+        "alias": "Team D",
+        "start": 1795859100,
+        "revision": 1,
+        "active": true
+      }
+    ],
+    "approvals": [
+      {
+        "height": 1445658,
+        "hash": "D92D204D784A2A4EB39F64512E1520683D5EBFBED948D61A8F429A2CE324282D",
+        "alias": "Team A"
+      },
+      {
+        "height": 1445660,
+        "hash": "71C59E3218169B055F5C1877BBC2FB15061A0F5D353DD5B042FA1E5D4D79BFFA",
+        "alias": "Team B"
+      },
+      {
+        "height": 1445662,
+        "hash": "A3E1D6630800AEBBF1A754A7D6251EE0B06FE58EAF67A3D0A4D1335606A2A5A5",
+        "alias": "Team C"
+      }
+    ],
+    "settlement": {
+      "height": 1445665,
+      "hash": "E265107F79486A2800348DDD7E532D74D4436418C7F3938F6125E02C12A53A04"
+    },
+    "after": [
+      {
+        "id": 1,
+        "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+        "holder": "g1cxwfnv33s4rz3ggcdl58pyaz0svhr9x9v3l4h3",
+        "alias": "Team C",
+        "start": 1795856400,
+        "revision": 2,
+        "active": true
+      },
+      {
+        "id": 2,
+        "issuer": "g10xpmq29xsk7qf8kmzamarcalxu6vkzdgetqm6l",
+        "holder": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "alias": "Team A",
+        "start": 1795857300,
+        "revision": 2,
+        "active": true
+      },
+      {
+        "id": 3,
+        "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+        "holder": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+        "alias": "Team B",
+        "start": 1795858200,
+        "revision": 2,
+        "active": true
+      },
+      {
+        "id": 4,
+        "issuer": "g10xpmq29xsk7qf8kmzamarcalxu6vkzdgetqm6l",
+        "holder": "g18z5krhfz5l77d3vl3havm6gtnwudsj9rx4s5rm",
+        "alias": "Team D",
+        "start": 1795859100,
+        "revision": 1,
+        "active": true
+      }
+    ],
+    "competingApprovals": [
+      {
+        "height": 1445654,
+        "hash": "C311242AB889956B928D3A6B1CEFC7A2C31CE2143DC00F0D77B675F4B63FEC1B",
+        "alias": "Team C"
+      },
+      {
+        "height": 1445656,
+        "hash": "B467EAEB224E6C72BBACF110B387C6FF2AF21A39D35640C03B3955E413787F05",
+        "alias": "Team A"
+      }
+    ],
+    "refusal": {
+      "height": 1445667,
+      "hash": "54770E9242666182E6812A80283492652122C80DAC52237BB22720762A7382AF",
+      "proposal": 2,
+      "reason": "proposal is stale"
+    }
+  }
+}

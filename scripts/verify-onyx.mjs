@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { NETWORK, REALM, readClinic, readProposal, readReceipt, rpc } from "../src/chain.ts";
+import { NETWORK, REALM, readClinic, readProposal, readReceipt, readRoster, rpc } from "../src/chain.ts";
 
 const evidence = JSON.parse(await readFile(new URL("../public/evidence.json", import.meta.url), "utf8"));
 assert.equal(evidence.chain, NETWORK);
 assert.equal(evidence.realm, REALM);
 assert.equal(evidence.synthetic, true);
+const { node_info } = await rpc("status");
+assert.equal(node_info.network, NETWORK);
 
 function lengthPrefix(bytes) {
   const prefix = [];
@@ -18,17 +20,45 @@ function lengthPrefix(bytes) {
   return Buffer.concat([Buffer.from([...prefix, length]), bytes]);
 }
 
+const rawHash = raw => createHash("sha256").update(raw).digest("hex").toUpperCase();
+
+function field(number, value) {
+  const bytes = Buffer.isBuffer(value) ? value : Buffer.from(String(value));
+  return Buffer.concat([Buffer.from([number * 8 + 2]), lengthPrefix(bytes)]);
+}
+
+function isCall(raw, holder, method, args) {
+  const call = Buffer.concat([field(1, holder), field(4, REALM), field(5, method), ...args.map(arg => field(6, arg))]);
+  const message = field(1, Buffer.concat([field(1, "/vm.m_call"), field(2, call)]));
+  return raw.subarray(0, message.length).equals(message);
+}
+
+async function queryCommit(height, hash) {
+  const indexed = await rpc("tx", { hash: "0x" + hash }).catch(() => null);
+  if (indexed) return indexed;
+
+  const [{ block }, { results }] = await Promise.all([rpc("block", { height }), rpc("block_results", { height })]);
+  assert.equal(block.header.chain_id, NETWORK);
+  assert.equal(Number(block.header.height), height);
+  const txs = block.data.txs ?? [];
+  const index = txs.findIndex(tx => rawHash(Buffer.from(tx, "base64")) === hash);
+  assert.ok(index >= 0, `Transaction ${hash} is missing from committed block ${height}.`);
+  return { height, tx: txs[index], tx_result: results.deliver_tx[index] };
+}
+
 async function committed({ height, hash }, expectedMethod, expectedRefusal) {
-  const result = await rpc("tx", { hash: "0x" + hash });
+  assert.ok(Number.isSafeInteger(height) && height > 0);
+  assert.match(hash, /^[0-9A-F]{64}$/);
+  const result = await queryCommit(height, hash);
   assert.equal(Number(result.height), height);
   const raw = Buffer.from(result.tx, "base64");
-  assert.equal(createHash("sha256").update(raw).digest("hex").toUpperCase(), hash);
+  assert.equal(rawHash(raw), hash);
   assert.ok(raw.includes(Buffer.from(REALM)), "Wrong realm in committed message");
   assert.ok(raw.includes(Buffer.from(expectedMethod)), "Wrong committed message");
   const delivery = result.tx_result.ResponseBase;
   if (expectedRefusal) {
     assert.ok(delivery.Error, "The refused transaction succeeded");
-    assert.match(delivery.Log, new RegExp(expectedRefusal));
+    assert.ok(delivery.Log.includes(expectedRefusal), `Expected refusal: ${expectedRefusal}`);
   } else {
     assert.equal(delivery.Error, null);
   }
@@ -36,8 +66,8 @@ async function committed({ height, hash }, expectedMethod, expectedRefusal) {
 }
 
 const upload = await committed(evidence.packageSource, "/vm.m_addpkg");
+assert.deepEqual(Object.keys(evidence.packageSource.sha256).sort(), ["clinic.gno", "gnomod.toml", "views.gno"]);
 for (const [filename, expected] of Object.entries(evidence.packageSource.sha256)) {
-  assert.ok(["clinic.gno", "views.gno", "gnomod.toml"].includes(filename));
   const source = await readFile(new URL("../realm/" + filename, import.meta.url));
   assert.equal(createHash("sha256").update(source).digest("hex"), expected);
   const field = Buffer.concat([Buffer.from([10]), lengthPrefix(Buffer.from(filename)), Buffer.from([18]), lengthPrefix(source)]);
@@ -45,28 +75,59 @@ for (const [filename, expected] of Object.entries(evidence.packageSource.sha256)
 }
 await committed(evidence.activation, "/vm.m_enable_pkg");
 
-for (const [index, exchange] of [evidence.pair, evidence.rotation].entries()) {
-  const clinic = await readClinic(exchange.clinic);
-  const deskAccept = await committed(evidence.deskAcceptances[index], "Accept");
-  assert.ok(clinic.accepted && clinic.issuers.length === 2 && clinic.issuers[0] !== clinic.issuers[1]);
-  assert.ok(deskAccept.includes(Buffer.from(clinic.issuers[1])));
-  const proposal = await readProposal(exchange.clinic, exchange.proposal);
-  assert.equal(proposal.state, "settled");
-  const moved = exchange.approvals.length;
-  assert.equal(proposal.moves.length, moved);
-  for (const [position, approval] of exchange.approvals.entries()) {
+async function verifyRefusal(exchange, proposal, reason) {
+  const { refusal } = exchange;
+  assert.equal(refusal.proposal, proposal);
+  assert.equal(refusal.reason, reason);
+  const attempt = await committed(refusal, "Settle", reason);
+  assert.ok(exchange.before.some(slot => isCall(attempt, slot.holder, "Settle", [exchange.clinic, proposal])));
+}
+
+async function verifyApprovals(proposal, approvals, settlementHeight) {
+  assert.equal(approvals.length, proposal.moves.length);
+  assert.equal(new Set(approvals.map(approval => approval.alias)).size, approvals.length);
+  await Promise.all(approvals.map(async approval => {
+    const move = proposal.moves.find(candidate => candidate.gives.alias === approval.alias);
+    assert.ok(move?.approved, `Missing approval by ${approval.alias}`);
+    assert.ok(approval.height < settlementHeight);
     const vote = await committed(approval, "Approve");
-    assert.ok(proposal.moves[position].approved);
-    assert.ok(vote.includes(Buffer.from(proposal.moves[position].holder)));
-    assert.ok(approval.height < exchange.settlement.height);
-  }
-  await committed(exchange.settlement, "Settle");
-  const receipt = await readReceipt(exchange.clinic, exchange.proposal);
+    assert.ok(isCall(vote, move.holder, "Approve", [proposal.clinic, proposal.id, true]));
+  }));
+}
+
+for (const [index, exchange] of [evidence.pair, evidence.rotation].entries()) {
+  const [clinic, deskAccept, proposal, receipt, roster, settle] = await Promise.all([
+    readClinic(exchange.clinic), committed(evidence.deskAcceptances[index], "Accept"),
+    readProposal(exchange.clinic, exchange.proposal), readReceipt(exchange.clinic, exchange.proposal),
+    readRoster(exchange.clinic), committed(exchange.settlement, "Settle"),
+  ]);
+  assert.ok(clinic.accepted && clinic.issuers.length === 2 && clinic.issuers[0] !== clinic.issuers[1]);
+  assert.ok(isCall(deskAccept, clinic.issuers[1], "Accept", [clinic.id, clinic.revision]));
+  assert.equal(proposal.state, "settled");
+  const moved = index + 2;
+  assert.equal(proposal.moves.length, moved);
+  await verifyApprovals(proposal, exchange.approvals, exchange.settlement.height);
+  assert.ok(proposal.moves.some(move => isCall(settle, move.holder, "Settle", [exchange.clinic, exchange.proposal])));
   assert.equal(receipt.height, exchange.settlement.height);
   assert.deepEqual(receipt.before, exchange.before.slice(0, moved));
   assert.deepEqual(receipt.after, exchange.after.slice(0, moved));
   assert.deepEqual(exchange.before.slice(moved), exchange.after.slice(moved));
-  await committed(exchange.refusal, "Settle", exchange.refusal.reason);
+  assert.deepEqual(roster, exchange.after);
+  if (index === 1) {
+    assert.ok(exchange.refusal, "The rotation requires a committed stale refusal.");
+    assert.notEqual(exchange.refusal.proposal, exchange.proposal);
+    assert.ok(exchange.refusal.height > exchange.settlement.height);
+    const competing = await readProposal(exchange.clinic, exchange.refusal.proposal);
+    assert.equal(competing.state, "stale");
+    assert.equal(competing.moves.length, 2);
+    await Promise.all([
+      verifyApprovals(competing, exchange.competingApprovals, exchange.settlement.height),
+      verifyRefusal(exchange, competing.id, "proposal is stale"),
+    ]);
+  } else if (exchange.refusal) {
+    assert.ok(exchange.refusal.height < exchange.settlement.height);
+    await verifyRefusal(exchange, exchange.proposal, "all holders must approve");
+  }
 }
 
-console.log("Onyx source, activation, desk acceptances, holder approvals, settlements, receipts and both refusal results verified.");
+console.log("Onyx source, activation, desk acceptances, holder approvals, settlements, receipts, current fixture rosters and stale refusal verified.");

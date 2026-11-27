@@ -42,6 +42,6 @@ The signed harness runs a loopback Gno node and creates disposable accounts. Its
 
 Build with `npm run build` and directly upload `dist/` to Cloudflare Pages. `public/_redirects` serves direct app routes such as `/clinic/2`. The site uses the Onyx transport in `src/chain.ts`.
 
-The source was uploaded to [the SlotSwitch realm](https://onyx.testnets.gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotswitch). This repository’s `clinic.gno`, `views.gno` and `gnomod.toml` were matched byte for byte against [Onyx upload block 1,404,834](https://rpc.onyx.testnets.gno.land/block?height=1404834). The [package status page](https://gpas.onyx.testnets.gno.land/?path=gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotswitch) tracks activation. The replay loads when the signed fixture is recorded on the active realm.
+The source was uploaded to [the SlotSwitch realm](https://onyx.testnets.gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotswitch). This repository’s `clinic.gno`, `views.gno` and `gnomod.toml` match the bytes in [Onyx upload block 1,404,834](https://rpc.onyx.testnets.gno.land/block?height=1404834). The [wallet-free replay](https://slotswitch.dolepee.com/demo) uses synthetic clinic appointments backed by committed Onyx transactions. Run `node scripts/verify-onyx.mjs` to check the replay data against Onyx.
 
 Built with [Gno](https://github.com/gnolang/gno), [Adena](https://adena.app/), [React](https://react.dev/) and [Vite](https://vite.dev/).

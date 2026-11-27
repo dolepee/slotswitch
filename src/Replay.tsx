@@ -4,6 +4,7 @@ import type { Reservation, TxRef } from "./chain.ts";
 import { clinicHref, proposalHref } from "./ClinicApp.tsx";
 
 type Approval = TxRef & { alias: string };
+type Refusal = TxRef & { proposal: number; reason: string };
 type Exchange = {
   clinic: number;
   proposal: number;
@@ -11,7 +12,6 @@ type Exchange = {
   after: Reservation[];
   approvals: Approval[];
   settlement: TxRef;
-  refusal: TxRef & { proposal: number; reason: string };
 };
 type Evidence = {
   chain: string;
@@ -19,9 +19,14 @@ type Evidence = {
   activation: TxRef;
   recordedAt: number;
   deskAcceptances: TxRef[];
-  pair: Exchange;
-  rotation: Exchange;
+  pair: Exchange & { refusal?: Refusal };
+  rotation: Exchange & { refusal: Refusal };
 };
+
+function validRef(tx?: TxRef) {
+  return Boolean(tx && Number.isSafeInteger(tx.height) && tx.height > 0 &&
+    typeof tx.hash === "string" && /^[\da-f]{64}$/i.test(tx.hash));
+}
 
 function ChainLink({ tx, label, refused }: { tx: TxRef; label: string; refused?: boolean }) {
   return <a className="proof-link" href={refused ? resultLink(tx.height) : RPC + "/tx?hash=0x" + tx.hash} target="_blank" rel="noreferrer">
@@ -52,7 +57,12 @@ export function Replay() {
     fetch("/evidence.json", { signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error("Evidence unavailable");
       const result: Evidence = await response.json();
-      if (result.chain !== NETWORK || result.realm !== REALM || result.rotation?.approvals.length !== 3) throw new Error("Evidence unavailable");
+      const { rotation, pair } = result;
+      if (result.chain !== NETWORK || result.realm !== REALM || rotation?.approvals?.length !== 3 ||
+        rotation.before?.length !== 4 || rotation.after?.length !== 4 ||
+        !rotation.approvals.every(validRef) || !validRef(rotation.settlement) || !validRef(rotation.refusal) ||
+        !validRef(result.activation) || !validRef(result.deskAcceptances?.[1]) || !validRef(pair?.settlement) ||
+        (pair.refusal && !validRef(pair.refusal))) throw new Error("Evidence unavailable");
       setEvidence(result);
     }).catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => controller.abort();
@@ -125,7 +135,8 @@ export function Replay() {
         <a href={GNOWEB + ":" + rotation.clinic + "/receipt/" + rotation.proposal}>Read the rotation receipt in Gno ↗</a>
         <ChainLink tx={deskAcceptances[1]} label="Desk B accepts the rotation clinic" />
         <ChainLink tx={pair.settlement} label="Two-team settlement" />
-        <ChainLink tx={pair.refusal} label="Two-team refusal before consent" refused />
+        <a href={proposalHref(pair.clinic, pair.proposal)}>Open the two-team receipt ↗</a>
+        {pair.refusal && <ChainLink tx={pair.refusal} label="Two-team refusal before consent" refused />}
         <ChainLink tx={activation} label="Realm activation" />
         <a href={blockLink(activation.height)}>Inspect activation block ↗</a>
       </div>
