@@ -29,8 +29,8 @@ function field(tag, value) {
   return Buffer.concat([Buffer.from([tag, ...length]), bytes]);
 }
 
-function signedCall(holder, realm, method, args) {
-  const body = Buffer.concat([field(10, holder), field(34, realm), field(42, method), ...args.map(arg => field(50, arg))]);
+function signedCall(holder, realm, method, args, extraFields = []) {
+  const body = Buffer.concat([field(10, holder), ...extraFields, field(34, realm), field(42, method), ...args.map(arg => field(50, arg))]);
   const message = field(10, Buffer.concat([field(10, "/vm.m_call"), field(18, body)]));
   return Buffer.concat([message, field(18, "fee and gas")]);
 }
@@ -118,6 +118,22 @@ test("reports a confirmed contract cancellation separately from wallet rejection
     tx_result: { ResponseBase: { Error: { "@type": "/vm.ExecutionError" }, Log: "panic: transfer is canceled" } } } }));
   const lookup = await findResult(pending);
   assert.equal(lookup.result?.error, "An issuing desk canceled the transfer before this transaction settled.");
+});
+
+test("accepts a wallet-edited native storage cap but refuses attached funds or an additional message", async t => {
+  const intent = { start: 100, account, method: "SettleTransfer", args: ["7"], realm: RELEASE_REALM, action: "Transfer settlement" };
+  let raw = signedCall(account, intent.realm, intent.method, intent.args, [field(26, "1000000ugnot")]);
+  mockRPC(t, () => ({ result: { height: 108, tx: raw.toString("base64"), tx_result: delivered } }));
+  const result = () => findResult({ ...intent, candidate: hashOf(raw) });
+  assert.equal((await result()).result?.ref.height, 108);
+  raw = signedCall(account, intent.realm, intent.method, intent.args, [field(18, "1ugnot"), field(26, "1000000ugnot")]);
+  assert.equal((await result()).mismatch, true);
+  raw = signedCall(account, intent.realm, intent.method, intent.args, [field(26, "1othercoin")]);
+  assert.equal((await result()).mismatch, true);
+  const only = signedCall(account, intent.realm, intent.method, intent.args);
+  const second = field(10, Buffer.concat([field(10, "/vm.m_call"), field(18, "different operation")]));
+  raw = Buffer.concat([only.subarray(0, -field(18, "fee and gas").length), second, field(18, "fee and gas")]);
+  assert.equal((await result()).mismatch, true);
 });
 
 test("resolves the three deployed realm versions exactly", () => {

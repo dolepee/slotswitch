@@ -8,3 +8,6 @@
 
 /evidence.json
   Cache-Control: no-cache
+
+/recovery-example.json
+  Cache-Control: no-cache

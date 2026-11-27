@@ -402,6 +402,10 @@ function TransferDetail({ id, wallet, refresh, clinicHref, realm, readOnly }: {
   const transfer = snapshot?.transfer;
   const expiryReached = Boolean(snapshot && transfer && snapshot.tip.time >= transfer.expiry);
   const state = (transfer?.state === "open" || transfer?.state === "blocked") && expiryReached ? "expired" : transfer?.state;
+  const isVacancyMove = realm === RELEASE_REALM && transfer?.legs.length === 2 && !transfer.legs[1].before.holder;
+  const stateNote = isVacancyMove && state === "settled" ?
+    "The holder moved to the open appointment. Their original appointment became available in the same transaction." :
+    state ? stateNotes[state] : undefined;
   const address = wallet.account?.address;
   const own = transfer?.participants.filter(participant => participant.account === address) ?? [];
   const approved = transfer?.participants.filter(participant => participant.approved).length ?? 0;
@@ -442,7 +446,7 @@ function TransferDetail({ id, wallet, refresh, clinicHref, realm, readOnly }: {
       <div>
         <a href={transferRoot(realm)} className="caption">← Cross-clinic transfers</a>
         <h1>Transfer #{id}</h1>
-        {state && <p className="muted">{stateNotes[state]}</p>}
+        {stateNote && <p className="muted">{stateNote}</p>}
       </div>
       <div className="button-row">
         <button type="button" className="button secondary" disabled={checking}

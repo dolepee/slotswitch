@@ -59,6 +59,6 @@ The signed harness runs a loopback Gno node and creates disposable accounts. Its
 
 Build with `npm run build` and upload `dist/` to Cloudflare Pages. `public/_redirects` serves direct links. Set `VITE_SLOTSWITCH_V3=true` for an environment with the V3 realm active and verified. New clinics then default to V3, and the site opens V1 and V2 rosters and receipts as historical records.
 
-The source was uploaded to [the SlotSwitch realm](https://onyx.testnets.gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotswitch). This repository’s `clinic.gno`, `views.gno` and `gnomod.toml` match the bytes in [Onyx upload block 1,404,834](https://rpc.onyx.testnets.gno.land/block?height=1404834). The [wallet-free replay](https://slotswitch.dolepee.com/demo) uses synthetic clinic appointments backed by committed Onyx transactions. Run `node scripts/verify-onyx.mjs` to check the replay data against Onyx.
+The original source matches [Onyx upload block 1,404,834](https://rpc.onyx.testnets.gno.land/block?height=1404834). The seven runtime files in `realm-v3/` match [Onyx upload block 1,458,368](https://rpc.onyx.testnets.gno.land/block?height=1458368). Run `node scripts/verify-onyx.mjs` for the replay or `node scripts/verify-recovery-example.mjs` for the public recovery example and its linked receipts. The scripts read committed Onyx evidence for synthetic clinic appointments.
 
 Built with [Gno](https://github.com/gnolang/gno), [Adena](https://adena.app/), [React](https://react.dev/) and [Vite](https://vite.dev/).

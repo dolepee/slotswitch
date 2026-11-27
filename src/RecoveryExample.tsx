@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NETWORK, REALM, blockLink, localTime, resultLink } from "./chain.ts";
+import { NETWORK, REALM, blockLink, localTime, resultLink, txLink } from "./chain.ts";
 import type { Reservation, TxRef } from "./chain.ts";
 import { findRecoveryPlan } from "./recovery.ts";
 import type { RecoveryCycle, RecoveryPreference } from "./recovery.ts";
@@ -8,6 +8,7 @@ import "./recovery-example.css";
 type Snapshot = TxRef & { time: number };
 type Settlement = TxRef & { proposal: number; slots: number[] };
 type Refusal = TxRef & { proposal: number; reason: string };
+type CrossClinicSettlement = TxRef & { id: number; kind: "swap" | "vacancy" };
 type RecoveryFixture = {
   chain: string;
   realm: string;
@@ -19,6 +20,8 @@ type RecoveryFixture = {
   focusSlot: number;
   settlements: Settlement[];
   refusals: Refusal[];
+  crossClinicSettlements?: CrossClinicSettlement[];
+  crossClinicRefusal?: TxRef;
 };
 
 const readFixture = async (signal: AbortSignal): Promise<RecoveryFixture> => {
@@ -159,8 +162,19 @@ function RecoveryWorkspace({ fixture }: { fixture: RecoveryFixture }) {
           {fixture.refusals.map(item => <li key={item.height}><a href={resultLink(item.height)}>
             {item.reason === "proposal is stale" ? "Stale exchange" : "Exchange with withdrawn consent"}</a> <small>{formatBlock(item.height)}</small></li>)}
         </ul></div>
-        <div><h3>Across clinics</h3><p className="muted">Four approvals, then one transaction updated both clinics.</p>
-          <a href="/transfers/1">Read the cross-clinic transfer receipt</a></div>
+        <div><h3>Across clinics</h3>
+          {import.meta.env.VITE_SLOTSWITCH_V3 === "true" && fixture.crossClinicSettlements?.length ?
+            <ul>{fixture.crossClinicSettlements.map(item => <li key={item.id}>
+              <a href={`/v3/transfers/${item.id}`}>{item.kind === "vacancy" ? "Move to an open appointment" : "Swap bookings across clinics"}</a>{" "}
+              <small><a href={txLink(item.hash)}>{formatBlock(item.height)} ↗</a></small>
+            </li>)}
+              {fixture.crossClinicRefusal && <li>
+                <a href={resultLink(fixture.crossClinicRefusal.height)}>Stale transfer rejected ↗</a>{" "}
+                <small><a href={txLink(fixture.crossClinicRefusal.hash)}>View transaction</a></small>
+              </li>}
+            </ul> :
+            <ul><li><a href="/transfers/1">Read the cross-clinic transfer receipt</a></li></ul>}
+        </div>
       </div>
     </section>
   </div>;

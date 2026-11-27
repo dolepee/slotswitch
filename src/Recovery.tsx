@@ -275,7 +275,7 @@ function RecoveryRequest({ data, request, hasFreshRead }: { data: RecoveryData; 
     <p className="muted">Ask your organizer for an updated availability link.</p></section>;
   return <section className="panel narrow recovery-request">
     <div className="panel-heading"><h2>{slot.alias}</h2><span className="caption">{slotLabel(data.clinic, slot)}</span></div>
-    <p className="muted">Tell your organizer which appointments work. Your current booking stays in place until you approve an exact exchange.</p>
+    <p className="muted">Tell your organizer which appointments work. Your booking changes only after every affected team approves and the exchange settles.</p>
     {response ? <>
       <ShareLink value={linkFor(data.clinic.id, data.realm, { response })} label="Copy response link" />
       <p className="caption">Share this link only with your organizer. Anyone with the link can read the selected times.</p>

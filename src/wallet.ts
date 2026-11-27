@@ -309,7 +309,7 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
       // Keep the intent through a reload or a lost wallet response, without
       // treating any request as a confirmed submission until Onyx proves it.
       savePending(intent);
-      setMessage({ text: `Review ${action.toLowerCase()} in Adena.`, stage: "review" });
+      setMessage({ text: `Review ${action.toLowerCase()} in Adena. Close its result screen after submitting.`, stage: "review" });
       const reply = await provider.DoContract({
         messages: [{ type: "/vm.m_call",
           value: { caller: active.address, send: "", pkg_path: realm, func, args: strings } }],

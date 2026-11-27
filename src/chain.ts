@@ -260,11 +260,37 @@ function joinFields(fields: Uint8Array[]) {
   return joined;
 }
 
+function readLengthField(bytes: Uint8Array, offset: number, field: number) {
+  if (bytes[offset] !== field * 8 + 2) return;
+  let length = 0;
+  let scale = 1;
+  for (let index = offset + 1; index < bytes.length && scale <= bytes.length; index++) {
+    const part = bytes[index];
+    length += (part & 127) * scale;
+    if (part < 128) {
+      const start = index + 1;
+      const end = start + length;
+      if (end <= bytes.length) return { start, end };
+      return;
+    }
+    scale *= 128;
+  }
+}
+
 // The signed SDK transaction begins with one MsgCall using the same Amino
-// encoding as the public fixture verifier. Empty coin sends are omitted.
+// encoding as the public fixture verifier. A wallet-edited storage cap can be
+// present, while attached funds and additional messages change the request.
 function matchesIntent(raw: Uint8Array, pending: PendingTx, height: number) {
   if (!pending.method || !pending.args || !pending.realm || height < pending.start) return false;
-  const call = joinFields([wireField(1, pending.account), wireField(4, pending.realm),
+  const message = readLengthField(raw, 0, 1);
+  const typeName = message && readLengthField(raw, message.start, 1);
+  const body = typeName && readLengthField(raw, typeName.end, 2);
+  const caller = body && readLengthField(raw, body.start, 1);
+  if (!caller) return false;
+  const cap = readLengthField(raw, caller.end, 3);
+  const capBytes = cap ? raw.subarray(cap.start, cap.end) : undefined;
+  if (capBytes && !/^(?:0|[1-9]\d*)ugnot$/.test(new TextDecoder().decode(capBytes))) return false;
+  const call = joinFields([wireField(1, pending.account), ...(capBytes ? [wireField(3, capBytes)] : []), wireField(4, pending.realm),
     wireField(5, pending.method), ...pending.args.map(arg => wireField(6, arg))]);
   const onlyMessage = wireField(1, joinFields([wireField(1, "/vm.m_call"), wireField(2, call)]));
   return raw.length > onlyMessage.length && raw[onlyMessage.length] !== 10 &&
@@ -348,6 +374,7 @@ function transactionError(raw: string) {
     [/draft changed/i, "The clinic draft changed. Review the latest version and try again."],
     [/slot changed|proposal is stale|appointment changed since preview|transfer is stale/i, "A booking changed. Review the current roster before creating a fresh proposal."],
     [/expired|invalid (transfer )?expiry/i, "The approval deadline passed or is outside the clinic window."],
+    [/not enough deposit to cover the storage usage/i, "Adena’s storage limit was too low. Review the required storage deposit before trying again."],
     [/insufficient|deposit/i, "This wallet needs more Onyx faucet funds for fees and storage."],
     [/transfer is (?:cancelled|canceled)/i, "An issuing desk canceled the transfer before this transaction settled."],
     [/proposal is (?:cancelled|canceled)|transfer is withdrawn/i, "The proposal closed before this transaction settled."],

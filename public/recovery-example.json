@@ -6,7 +6,57 @@
   "snapshot": {
     "height": 1446844,
     "hash": "AF02D552599586748EF033D0C9C902FCBA6CC53790C80927E09EEFE52B058E12",
-    "time": 1795768310
+    "time": 1795768310,
+    "issues": [
+      {
+        "height": 1446806,
+        "hash": "5A9E673BB5F19A26973B911C4B871743A2B843C64821BB04FB618DDB98935672"
+      },
+      {
+        "height": 1446811,
+        "hash": "EA1C693B8F0E529D7E78815FF229A638AAEBC6B3CA12971A5D5D18BA978645A6"
+      },
+      {
+        "height": 1446814,
+        "hash": "E7D60988DB09109A18DC406535CE14FD1A675B26DB31A1849D6D6130BAA2F935"
+      },
+      {
+        "height": 1446818,
+        "hash": "EE5F80717B55E500DECCDEC31384060F54CDDD5E4B8E184927DE3D545FACF2ED"
+      },
+      {
+        "height": 1446821,
+        "hash": "FD268A3BD358342E98A4D82BA7D7350FAB6252570A57AEE260A16FDF4EA72C76"
+      },
+      {
+        "height": 1446824,
+        "hash": "8687703E6494503F901981CB1CE77F66C419BA6C73193DEE4BF6A2B988114FFD"
+      },
+      {
+        "height": 1446828,
+        "hash": "238DF0883D030E1EB50A27F00CF3DC69EF86678C27591A62432E2B2586B07F08"
+      },
+      {
+        "height": 1446831,
+        "hash": "7D5901C187E064F2564C11E250E4779BE56F36DC37891E6312E7659A6B5D906B"
+      },
+      {
+        "height": 1446834,
+        "hash": "3D11EAAB6F83D826FDA18F7AA9352552FA2829D0744015B2DACC1648467DAB85"
+      },
+      {
+        "height": 1446838,
+        "hash": "EC381F64C5D9B2732CF33BDB746E341BD2E9C54A00AEC0110AC7267B53633F7E"
+      },
+      {
+        "height": 1446841,
+        "hash": "D95BA316523D0CD11851FF80AC2EFEC5AFBF3BCAC80F3DD7B6FBC95BF49E2901"
+      },
+      {
+        "height": 1446844,
+        "hash": "AF02D552599586748EF033D0C9C902FCBA6CC53790C80927E09EEFE52B058E12"
+      }
+    ]
   },
   "roster": [
     {
@@ -238,13 +288,35 @@
       "proposal": 1,
       "height": 1446886,
       "hash": "A20FB9992D23A35B67ADB068570A90E09AF02CF405A61B4F7BD07FD9BE06BA7C",
-      "reason": "proposal is stale"
+      "reason": "proposal is stale",
+      "signer": "g18z5krhfz5l77d3vl3havm6gtnwudsj9rx4s5rm"
     },
     {
       "proposal": 3,
       "height": 1446916,
       "hash": "52452368D6CD0A6258692D490C6996B0E33021109BBA594560AD1617E53B5038",
-      "reason": "all holders must approve"
+      "reason": "all holders must approve",
+      "signer": "g18z5krhfz5l77d3vl3havm6gtnwudsj9rx4s5rm"
+    }
+  ],
+  "crossClinicRefusal": {
+    "id": 1,
+    "height": 1458668,
+    "hash": "E2A6664EF8CE980D11700EC1C5CD171EB2B8E20DAB6824665F0A02617F2535B6",
+    "signer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq"
+  },
+  "crossClinicSettlements": [
+    {
+      "id": 2,
+      "kind": "swap",
+      "height": 1458717,
+      "hash": "55C4EA3751960C51A9F70ADA9F6605B4DF9FB230AA97D9FCE477EB44D384A31C"
+    },
+    {
+      "id": 3,
+      "kind": "vacancy",
+      "height": 1458752,
+      "hash": "786EC168256CF52196409C829A722B1E41E3E2A6AEDF4C3F022FE6C94A28F5F8"
     }
   ]
 }

@@ -321,15 +321,16 @@ function RosterHistory({ clinic, realm }: { clinic: Clinic; realm: string }) {
   const [error, setError] = useState("");
   const [ended, setEnded] = useState(false);
   const pageSize = 20;
-  async function load() {
+  async function load(restart = false) {
     setBusy(true);
     setError("");
     try {
-      const entries = await evaluate(`RosterPage(${clinic.id},${after},${pageSize})`, realm);
+      const cursor = restart ? 0 : after;
+      const entries = await evaluate(`RosterPage(${clinic.id},${cursor},${pageSize})`, realm);
       if (!Array.isArray(entries)) throw new Error("Onyx returned invalid appointment history.");
       const slots = entries.map(parseReservation);
-      setPage(previous => [...previous, ...slots]);
-      setAfter(slots.at(-1)?.id ?? after);
+      setPage(previous => restart ? slots : [...previous, ...slots]);
+      setAfter(slots.at(-1)?.id ?? cursor);
       setEnded(slots.length < pageSize);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Appointment history is unavailable.");
@@ -344,9 +345,14 @@ function RosterHistory({ clinic, realm }: { clinic: Clinic; realm: string }) {
     </li>)}</ul>}
     {ended && !canceled.length && <p className="muted">There are no canceled appointments.</p>}
     {error && <p className="form-message" role="status">{error}</p>}
-    {!ended && <button type="button" className="button secondary" onClick={load} disabled={busy}>
-      {busy ? "Loading history…" : after ? "Load more history" : "Load history"}
-    </button>}
+    <div className="button-row">
+      {!ended && <button type="button" className="button secondary" onClick={() => void load()} disabled={busy}>
+        {busy ? "Loading history…" : after ? "Load more history" : "Load history"}
+      </button>}
+      {(after > 0 || ended) && <button type="button" className="button secondary" onClick={() => void load(true)} disabled={busy}>
+        Refresh history
+      </button>}
+    </div>
   </details>;
 }
 
