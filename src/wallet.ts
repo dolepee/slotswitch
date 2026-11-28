@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { ChainError, NETWORK, REALM, RECOVERY_REALM, RPC, findResult, hasTransactionIntent, isSlotSwitchRealm, normalHash, readRecoverySchedule, readTip, versionForRealm } from "./chain.ts";
+import { addressPattern, ChainError, NETWORK, REALM, RECOVERY_REALM, RPC, findResult, hasTransactionIntent, isSlotSwitchRealm, normalHash, readRecoverySchedule, readTip, versionForRealm } from "./chain.ts";
 import type { IntendedCall, PendingTx, TxRef } from "./chain.ts";
 
 type Account = { address: string; chainId: string };
@@ -13,12 +13,13 @@ type ContractCall = {
 type Adena = {
   AddEstablish(name: string, chainIds: string[]): Promise<WalletReply<unknown>>;
   GetAccount(): Promise<WalletReply<Account>>;
+  SwitchNetwork?(chainId: string): Promise<WalletReply<unknown>>;
   DoContract(request: { messages: ContractCall[]; networkInfo: { chainId: string; rpcUrl: string } }):
     Promise<WalletReply<{ hash?: string; height?: string | number }>>;
 };
 declare global { interface Window { adena?: Adena } }
 
-export const addressPattern = /^g1[02-9ac-hj-np-z]{38}$/;
+export { addressPattern } from "./chain.ts";
 const sessionKey = "slotswitch-onyx-pending-v1";
 const creationKey = "slotswitch-onyx-creation-v1";
 const authorizationKey = "slotswitch-adena-authorized";
@@ -120,7 +121,7 @@ function remember(key: string, value: PendingTx | Creation | null) {
 
 type MessageStage = "review" | "checking" | "unknown" | "unconfirmed" | "confirmed" | "refused" | "failed" | "error";
 type PendingState = "checking" | "unconfirmed" | "unknown";
-interface Message { text: string; stage: MessageStage; ref?: TxRef; error?: boolean; installAdena?: boolean }
+interface Message { text: string; stage: MessageStage; ref?: TxRef; error?: boolean; installAdena?: boolean; walletSetup?: boolean }
 type Confirmed = { ref: TxRef; returnID?: number };
 type TransactionSearch = Awaited<ReturnType<typeof findResult>>;
 
@@ -216,7 +217,7 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
   async function connect() {
     if (!window.adena) {
       setMessage({ text: "After installing Adena, reload SlotSwitch and connect your Onyx test account.",
-        stage: "error", error: true, installAdena: true });
+        stage: "error", error: true, installAdena: true, walletSetup: true });
       return;
     }
     if (!begin()) return;
@@ -234,11 +235,36 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
       setAccount(selected);
       try { sessionStorage.setItem(authorizationKey, "1"); } catch { /* Continue in this page. */ }
       if (selected.chainId !== NETWORK) {
-        setMessage({ text: "Switch Adena to Onyx, then press Connect again.", stage: "error", error: true });
+        setMessage({ text: "Select Onyx in Adena to use test GNOT.", stage: "review", walletSetup: true });
       }
     } catch (error) {
       setAccount(undefined);
-      setMessage({ text: error instanceof Error ? error.message : "Adena did not connect.", stage: "error", error: true });
+      setMessage({ text: error instanceof Error ? error.message : "Adena did not connect.", stage: "error", error: true, walletSetup: true });
+    } finally {
+      end();
+    }
+  }
+
+  async function switchToOnyx() {
+    const provider = window.adena;
+    if (!provider?.SwitchNetwork || !account || account.chainId === NETWORK || !begin()) return;
+    setMessage(undefined);
+    try {
+      const reply = await provider.SwitchNetwork(NETWORK);
+      if (reply.status !== "success" && reply.type !== "REDUNDANT_CHANGE_REQUEST") {
+        const text = reply.type === "UNADDED_NETWORK" ? "Select or add Onyx in Adena’s network settings, then reconnect." :
+          reply.type === "SWITCH_NETWORK_REJECTED" ? "Adena is still on the previous network. You can try switching again." :
+            reply.message || "Adena could not switch networks.";
+        setMessage({ text, stage: "error", error: true, walletSetup: true });
+        return;
+      }
+      const active = await selectedAccount();
+      setAccount(active);
+      if (active.chainId !== NETWORK) {
+        setMessage({ text: "Adena has not reported Onyx yet. Check its network and reconnect.", stage: "error", error: true, walletSetup: true });
+      }
+    } catch {
+      setMessage({ text: "Could not check the selected network in Adena. Unlock it and reconnect.", stage: "error", error: true, walletSetup: true });
     } finally {
       end();
     }
@@ -384,23 +410,40 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
 
   const restoreConfirmation = useEffectEvent(() => { void refreshPending(); });
   const restoreAccount = useEffectEvent(async () => {
-    if (operation.current || !window.adena) return;
+    if (operation.current) return;
+    if (!window.adena) {
+      accountReads.current++;
+      setAccount(undefined);
+      return;
+    }
     try {
       if (sessionStorage.getItem(authorizationKey) !== "1") return;
     } catch { return; }
     const request = ++accountReads.current;
     const selected = await selectedAccount().catch(() => undefined);
-    if (request === accountReads.current) setAccount(selected);
+    if (request === accountReads.current) {
+      setAccount(selected);
+      if (selected?.chainId === NETWORK) setMessage(previous => previous?.walletSetup ? undefined : previous);
+    }
   });
   useEffect(() => {
     const restore = () => { void restoreAccount(); };
+    const changeAccount = () => {
+      if (operation.current) return;
+      setAccount(undefined);
+      void restoreAccount();
+    };
     restoreConfirmation();
     window.addEventListener("focus", restore);
     window.addEventListener("load", restore);
+    window.addEventListener("ADENA_CHANGED_ACCOUNT", changeAccount);
+    window.addEventListener("ADENA_CHANGED_NETWORK", changeAccount);
     return () => {
       accountReads.current++;
       window.removeEventListener("focus", restore);
       window.removeEventListener("load", restore);
+      window.removeEventListener("ADENA_CHANGED_ACCOUNT", changeAccount);
+      window.removeEventListener("ADENA_CHANGED_NETWORK", changeAccount);
     };
   }, []);
   useEffect(() => {
@@ -486,7 +529,7 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
     (!account || account.address === creation.account) ? creation : null;
   const pendingState: PendingState | undefined = !pending ? undefined :
     busy && message?.stage !== "review" ? "checking" : pending.hash ? "unconfirmed" : "unknown";
-  return { account, busy, pending, pendingState, creation: confirmedCreation, clearCreation, message, connect, send, sendBatch, refreshPending, reconcilePending, reviewSetupForRetry,
+  return { account, busy, pending, pendingState, creation: confirmedCreation, clearCreation, message, connect, switchToOnyx, send, sendBatch, refreshPending, reconcilePending, reviewSetupForRetry,
     canReviewDismissedRequest: canReviewDismissedRequest(pending), reviewDismissedRequest,
     ready: account?.chainId === NETWORK && !busy && !pending };
 }

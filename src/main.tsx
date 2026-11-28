@@ -1,12 +1,14 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { NETWORK, REALM, RECOVERY_REALM, RELEASE_REALM, TRANSFER_REALM, blockLink, hasTransactionIntent, realmForVersion, shortAddress, txLink } from "./chain.ts";
+import { NETWORK, REALM, RECOVERY_REALM, RELEASE_REALM, TRANSFER_REALM, blockLink, hasTransactionIntent, readOnyxBalance, realmForVersion, shortAddress, txLink } from "./chain.ts";
 import type { RealmVersion } from "./chain.ts";
 import { ClinicPage, NewClinic } from "./ClinicApp.tsx";
 import { ExchangeMap } from "./ExchangeMap.tsx";
 import { Replay } from "./Replay.tsx";
 import { Recovery } from "./Recovery.tsx";
 import { RecoveryExample } from "./RecoveryExample.tsx";
+import { SignerSetup } from "./SignerSetup.tsx";
+import type { SignerBalance } from "./SignerSetup.tsx";
 import { Transfers } from "./Transfers.tsx";
 import { useWallet } from "./wallet.ts";
 import type { Wallet } from "./wallet.ts";
@@ -82,10 +84,11 @@ function Home() {
   </div>;
 }
 
-function WalletStatus({ wallet, creationLink }: { wallet: Wallet; creationLink?: string }) {
+function WalletStatus({ wallet, creationLink, setupOpen }: { wallet: Wallet; creationLink?: string; setupOpen: boolean }) {
   const [hashInput, setHashInput] = useState("");
   const { message, pending, creation } = wallet;
   if (!message && !pending && !creationLink) return null;
+  if (setupOpen && message?.walletSetup && !pending && !creationLink) return null;
   const hash = pending?.hash ?? pending?.candidate ?? message?.ref?.hash;
   return <div className={"notice wallet-status" + (message?.error ? " error" : "")}>
     <div className="wallet-status-copy" role="status">
@@ -131,8 +134,35 @@ function DismissedRequest({ wallet }: { wallet: Wallet }) {
   </details>;
 }
 
+function useSignerBalance(address: string | undefined, walletRevision: number) {
+  const [request, setRequest] = useState(0);
+  const [read, setRead] = useState<{ address: string; request: number; walletRevision: number; balance: SignerBalance }>();
+  const check = useCallback(() => setRequest(previous => previous + 1), []);
+  useEffect(() => {
+    if (!address) {
+      setRead(undefined);
+      return;
+    }
+    let current = true;
+    function save(balance: SignerBalance) {
+      if (current && address) setRead({ address, request, walletRevision, balance });
+    }
+    void readOnyxBalance(address).then(ugnot => save({ status: "confirmed", ugnot }), () => save({ status: "unavailable" }));
+    window.addEventListener("focus", check);
+    return () => { current = false; window.removeEventListener("focus", check); };
+  }, [address, check, request, walletRevision]);
+  const balance: SignerBalance = !address ? { status: "idle" } :
+    read?.address === address && read.request === request && read.walletRevision === walletRevision ? read.balance :
+      { status: "checking" };
+  return { balance, check };
+}
+
 function App() {
   const [refresh, setRefresh] = useState(0);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [installed, setInstalled] = useState(() => Boolean(window.adena));
+  const setupButton = useRef<HTMLButtonElement>(null);
+  const setupTrigger = useRef<HTMLElement | null>(null);
   const path = location.pathname.split("/").filter(Boolean);
   const versioned = enabledVersions.find(version => version > 1 && path[0] === `v${version}`);
   const route = versioned ? path.slice(1) : path;
@@ -141,8 +171,54 @@ function App() {
   const realm = versioned ? realmForVersion(versioned) :
     isTransfer ? TRANSFER_REALM : create ? currentRealm : REALM;
   const connectedWallet = useWallet(() => setRefresh(previous => previous + 1), realm);
+  const onyxAddress = connectedWallet.account?.chainId === NETWORK ? connectedWallet.account.address : undefined;
+  const { balance, check: checkBalance } = useSignerBalance(onyxAddress, refresh);
+  const walletFunded = balance.status === "confirmed" && balance.ugnot !== "0";
+  const walletSetupLabel = connectedWallet.pending ? "Wallet pending" :
+    onyxAddress && connectedWallet.ready && walletFunded ? "Wallet ready" :
+      balance.status === "confirmed" && balance.ugnot === "0" ? "Get test GNOT" : "Wallet setup";
+
+  function checkExtension() {
+    setInstalled(Boolean(window.adena));
+  }
+
+  useEffect(() => {
+    window.addEventListener("load", checkExtension);
+    window.addEventListener("focus", checkExtension);
+    const timer = window.setTimeout(checkExtension, 500);
+    return () => {
+      window.removeEventListener("load", checkExtension);
+      window.removeEventListener("focus", checkExtension);
+      window.clearTimeout(timer);
+    };
+  }, []);
+  useEffect(() => {
+    if (setupOpen) document.getElementById("signer-setup-title")?.focus();
+  }, [setupOpen]);
+
+  function openSetup() {
+    if (!setupOpen && document.activeElement instanceof HTMLElement) setupTrigger.current = document.activeElement;
+    checkExtension();
+    setSetupOpen(true);
+  }
+
+  function closeSetup() {
+    setSetupOpen(false);
+    window.requestAnimationFrame(() => {
+      const trigger = setupTrigger.current;
+      if (trigger?.isConnected && !trigger.matches(":disabled")) trigger.focus();
+      else setupButton.current?.focus();
+    });
+  }
+
+  async function connectFromAction() {
+    openSetup();
+    if (window.adena) await connectedWallet.connect();
+  }
+
   const archive = v3Enabled && realm !== currentRealm;
-  const wallet = archive ? { ...connectedWallet, ready: false, send: async () => undefined, sendBatch: async () => undefined } : connectedWallet;
+  const wallet = { ...connectedWallet, connect: connectFromAction,
+    ...(archive && { ready: false, send: async () => undefined, sendBatch: async () => undefined }) };
   const clinic = safeId(route[1]);
   const proposal = safeId(route[3]);
   const isClinic = route[0] === "clinic" && clinic && (route.length === 2 || (route.length === 4 && route[2] === "proposal" && proposal));
@@ -168,15 +244,22 @@ function App() {
           <span className={`network${wallet.account && wallet.account.chainId !== NETWORK ? " wrong-network" : ""}`} title="Onyx testnet">
             <i aria-hidden="true" /> Onyx <span>testnet</span>
           </span>
-          <button className="button secondary wallet-button" type="button" onClick={wallet.connect} disabled={wallet.busy}
-            title={wallet.account ? "Reconnect Adena" : undefined}>
-            {wallet.account ? shortAddress(wallet.account.address) : "Connect Adena"}
+          <button ref={setupButton} className="button secondary wallet-button" type="button"
+            onClick={setupOpen ? closeSetup : openSetup} aria-expanded={setupOpen} aria-controls={setupOpen ? "signer-setup" : undefined}
+            title={connectedWallet.account ? `Adena account ${shortAddress(connectedWallet.account.address)}` : undefined}>
+            {walletSetupLabel}
           </button>
         </div>
       </div>
     </header>
     <main className="frame main" id="main">
-      <WalletStatus wallet={connectedWallet} creationLink={creationLink} />
+      {setupOpen && <SignerSetup installed={installed} account={connectedWallet.account} balance={balance}
+        connecting={connectedWallet.busy} signingBlocked={!connectedWallet.ready}
+        connectionMessage={connectedWallet.message?.walletSetup ? connectedWallet.message.text : undefined}
+        onConnect={connectedWallet.connect}
+        onSwitchOnyx={typeof window.adena?.SwitchNetwork === "function" ? connectedWallet.switchToOnyx : undefined}
+        onCheckExtension={checkExtension} onCheckBalance={checkBalance} onClose={closeSetup} />}
+      <WalletStatus wallet={connectedWallet} creationLink={creationLink} setupOpen={setupOpen} />
       {archive && (isClinic || isTransfer || recovery || create) && <p className="notice">This clinic version is available for its historical roster and receipts. <a href={currentNew}>Create a current clinic</a></p>}
       {!route.length ? <Home /> : example ? <RecoveryExample /> : replay ? <Replay /> : create && !archive ? <NewClinic wallet={wallet} realm={realm} /> :
         isTransfer ? <Transfers id={safeId(route[1])} wallet={wallet} refresh={refresh} realm={realm} readOnly={archive} /> :

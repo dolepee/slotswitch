@@ -1,4 +1,5 @@
 export const NETWORK = "onyx-1";
+export const addressPattern = /^g1[02-9ac-hj-np-z]{38}$/;
 const ONYX_RPC = "https://rpc.onyx.testnets.gno.land";
 const ONYX_READ_ALTERNATE = "https://rpc.latest.testnets.gno.land";
 export const RPC = import.meta.env?.VITE_ONYX_RPC || ONYX_RPC;
@@ -218,6 +219,40 @@ async function rpc<T>(method: RpcReadMethod, params: Record<string, string | num
 }
 
 type QueryResponse = { response: { ResponseBase: { Data?: string; Error?: { "@type"?: string }; Log?: string } } };
+
+export async function readOnyxBalance(address: string): Promise<string> {
+  if (!addressPattern.test(address)) throw new ChainError("Enter a valid Onyx address.");
+  const { response } = await rpc<QueryResponse>("abci_query", { path: `"bank/balances/${address}"` });
+  const reply = response?.ResponseBase;
+  if (!reply || reply.Error != null) throw new ChainError("Onyx could not read this balance.");
+  if (typeof reply.Data !== "string" || !reply.Data) throw new ChainError("Onyx returned no balance data.");
+
+  let coins: unknown;
+  try {
+    coins = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytesFromBase64(reply.Data)));
+  } catch {
+    throw new ChainError("Onyx returned invalid balance data.");
+  }
+  if (typeof coins !== "string") throw new ChainError("Onyx returned invalid balance data.");
+  if (!coins) return "0";
+
+  // Amino encodes a coin set as a comma-separated string, with amounts in
+  // int64 range. Keep the native amount as a string to avoid rounding.
+  const denoms = new Set<string>();
+  let balance = "0";
+  for (const coin of coins.split(",")) {
+    const match = /^([1-9][0-9]{0,18})([a-z/][a-z0-9_.:/-]{2,})$/.exec(coin);
+    if (!match) throw new ChainError("Onyx returned invalid balance data.");
+    const [, amount, denom] = match;
+    if (denoms.has(denom) || (amount.length === 19 && amount > "9223372036854775807")) {
+      throw new ChainError("Onyx returned invalid balance data.");
+    }
+    denoms.add(denom);
+    if (denom === "ugnot") balance = amount;
+  }
+  return balance;
+}
+
 export async function evaluate(expression: string, realm = REALM, height?: number) {
   const data = "0x" + asHex(new TextEncoder().encode(`${realm}.${expression}`));
   const params = { path: '"vm/qeval_json"', data, ...(height === undefined ? {} : { height }) };

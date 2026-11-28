@@ -6,7 +6,7 @@ SlotSwitch gives two independently operated mentor desks a shared roster. Each d
 
 - Try the [interactive recovery example](https://slotswitch.dolepee.com/example). Change one team’s availability and compare the same inputs under a coordinator with permission to edit both calendars, two-team swaps alone, and consented swaps and rotations. The original controlled fixture matched eight requests with either the coordinator or swaps and rotations, and four with pairs alone.
 - Open [Clinic #10’s hosted Onyx receipt](https://slotswitch.dolepee.com/v4/clinic/10/proposal/1). Four teams used Adena to approve their exact moves after the clinic opened, with zero requests matched by pair swaps. One transaction reassigned their bookings and the other eight stayed unchanged. The receipt links the four transactions, shared recovery status, and both desk rosters.
-- Paste the clinic link from a desk to see its confirmed roster. If you only have a number, select the clinic version shown by the desk. For signing, use [Adena](https://adena.app/) on Onyx `onyx-1` and an account enrolled by a desk.
+- Paste the clinic link from a desk to see its confirmed roster. If you only have a number, select the clinic version shown by the desk. Open **Wallet setup** to connect Adena on Onyx, copy your public address for the testnet faucet, and confirm that test GNOT arrived. Sign with the account enrolled by your desk. Adena shows the exact fee and any storage deposit for the action before you approve.
 - Follow **View on Gno** for the realm view. Its Actions tab exposes the contract methods directly.
 
 ## How to run a clinic

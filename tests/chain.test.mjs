@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { decodeResponse, evaluate, normalHash, parseClinic, parseProposal, parseReceipt, parseReservation, readTip } from "../src/chain.ts";
+import { decodeResponse, evaluate, normalHash, parseClinic, parseProposal, parseReceipt, parseReservation, readOnyxBalance, readTip } from "../src/chain.ts";
 
 const reads = JSON.parse(readFileSync(new URL("./fixtures/gnodev-reads.json", import.meta.url), "utf8"));
 const read = (query) => decodeResponse(reads[query]);
@@ -54,6 +54,48 @@ test("normalizes the Adena base64 hash for committed Onyx lookup", () => {
   assert.equal(normalHash("/IYWEIVVBP3lTOfgGI+rs13+E+8PrRw0mWZFa/4OvzA="), hash);
   assert.equal(normalHash("0x" + hash.toLowerCase()), hash);
   assert.throws(() => normalHash("AA=="), /invalid transaction hash/);
+});
+
+const balanceAddress = "g1e6gxg5tvc55mwsn7t7dymmlasratv7mkv0rap2";
+const bankResponse = (base) => Response.json({ result: { response: { Height: "0", ResponseBase: base } } });
+const encodeCoins = (coins) => Buffer.from(JSON.stringify(coins)).toString("base64");
+
+test("reads the exact native Onyx balance and distinguishes genuine zero", async t => {
+  let coins = "537472ugnot";
+  t.mock.method(globalThis, "fetch", async input => {
+    const url = new URL(input);
+    assert.equal(url.pathname, "/abci_query");
+    assert.equal(url.searchParams.get("path"), `"bank/balances/${balanceAddress}"`);
+    return bankResponse({ Data: encodeCoins(coins), Error: null });
+  });
+
+  assert.equal(await readOnyxBalance(balanceAddress), "537472");
+  coins = "7/gno.land/r/demo/foo:ugnot,9223372036854775807ugnot";
+  assert.equal(await readOnyxBalance(balanceAddress), "9223372036854775807");
+  coins = "50fakeugnot";
+  assert.equal(await readOnyxBalance(balanceAddress), "0");
+  coins = "";
+  assert.equal(await readOnyxBalance(balanceAddress), "0");
+});
+
+test("an invalid address, malformed balance, or RPC error never appears funded or empty", async t => {
+  const moduleError = () => bankResponse({ Data: encodeCoins("1ugnot"), Error: { "@type": "/std.InternalError" } });
+  let respond = moduleError;
+  const fetch = t.mock.method(globalThis, "fetch", async () => respond());
+
+  await assert.rejects(readOnyxBalance("bad-address"), /valid Onyx address/);
+  assert.equal(fetch.mock.callCount(), 0);
+  await assert.rejects(readOnyxBalance(balanceAddress), /could not read this balance/);
+  respond = () => bankResponse({ Error: null });
+  await assert.rejects(readOnyxBalance(balanceAddress), /no balance data/);
+  respond = () => bankResponse({ Data: "!!!" });
+  await assert.rejects(readOnyxBalance(balanceAddress), /invalid balance data/);
+  for (const coins of [null, 12, "1ugnot,2ugnot", "0ugnot", "2ugnot,", "9223372036854775808ugnot"]) {
+    respond = () => bankResponse({ Data: encodeCoins(coins) });
+    await assert.rejects(readOnyxBalance(balanceAddress), /invalid balance data/);
+  }
+  respond = () => new Response(null, { status: 403 });
+  await assert.rejects(readOnyxBalance(balanceAddress), /HTTP 403/);
 });
 
 test("recovers an Onyx read after a single gateway failure", async t => {

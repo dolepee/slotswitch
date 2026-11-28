@@ -1,0 +1,78 @@
+.signer-setup {
+  margin-bottom: 24px;
+  scroll-margin-top: 16px;
+}
+
+.signer-setup-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.signer-setup-header h2 {
+  font-size: clamp(1.56rem, 2.5vw, 1.9rem);
+}
+
+.signer-steps {
+  display: grid;
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+
+.signer-step {
+  display: grid;
+  grid-template-columns: minmax(142px, .34fr) minmax(0, 1fr);
+  gap: 6px clamp(16px, 3vw, 36px);
+  border-top: 1px solid var(--line);
+  padding-block: 16px;
+}
+
+.signer-step:last-child { padding-bottom: 0; }
+
+.signer-step h3 { font-size: 1rem; }
+
+.signer-step[aria-current="step"] h3 { color: var(--primary); }
+
+.signer-step-body {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  color: var(--subtle);
+  line-height: 1.5;
+}
+
+.signer-step-body > p { max-width: 65ch; }
+.signer-step-body > p.signer-confirmed { color: #205139; font-weight: 700; }
+.signer-text-action { display: inline-flex; align-items: center; min-height: 44px; font-size: .88rem; }
+
+.signer-address {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.signer-address label {
+  display: grid;
+  flex: 1 1 245px;
+  gap: 4px;
+  max-width: 420px;
+  min-width: 0;
+  font-size: .84rem;
+  color: var(--ink);
+}
+
+.signer-address input {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  font-size: .86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 620px) {
+  .signer-step { grid-template-columns: minmax(0, 1fr); }
+}
