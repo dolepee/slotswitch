@@ -5,6 +5,7 @@ SlotSwitch gives two independently operated mentor desks a shared roster. Each d
 ## Try it
 
 - Try the [interactive recovery example](https://slotswitch.dolepee.com/example). Change one team’s availability and compare the same inputs under a coordinator with permission to edit both calendars, two-team swaps alone, and consented swaps and rotations. The original controlled fixture matched eight requests with either the coordinator or swaps and rotations, and four with pairs alone.
+- Open the [public V4 four-team receipt](https://slotswitch.dolepee.com/v4/clinic/1/proposal/1). The exchange settled after the clinic opened. Both desk links show the updated bookings, plus Team E’s unchanged appointment at its original desk.
 - Paste the clinic link from a desk to see its confirmed roster. If you only have a number, select the clinic version shown by the desk. For signing, use [Adena](https://adena.app/) on Onyx `onyx-1` and an account enrolled by a desk.
 - Follow **View on Gno** for the realm view. Its Actions tab exposes the contract methods directly.
 
@@ -60,6 +61,6 @@ The signed harness runs a loopback Gno node and creates disposable accounts. Its
 
 Build with `npm run build` and upload `dist/` to Cloudflare Pages. `public/_redirects` serves direct links. Set `VITE_SLOTSWITCH_V4=true` when the V4 realm is active and verified, or `VITE_SLOTSWITCH_V3=true` to default to V3. The app preserves the earlier versions’ roster and receipt URLs.
 
-The original source matches [Onyx upload block 1,404,834](https://rpc.onyx.testnets.gno.land/block?height=1404834). The seven runtime files in `realm-v3/` match [Onyx upload block 1,458,368](https://rpc.onyx.testnets.gno.land/block?height=1458368). Run `node scripts/verify-onyx.mjs` for the replay or `node scripts/verify-recovery-example.mjs` for the public recovery example and its linked receipts. The scripts read committed Onyx evidence for synthetic clinic appointments.
+The original source matches [Onyx upload block 1,404,834](https://rpc.onyx.testnets.gno.land/block?height=1404834). The seven runtime files in `realm-v3/` match [Onyx upload block 1,458,368](https://rpc.onyx.testnets.gno.land/block?height=1458368), and `realm-v4/` matches [Onyx upload block 1,479,019](https://rpc.onyx.testnets.gno.land/block?height=1479019). Run `node scripts/verify-onyx.mjs` for the replay or `node scripts/verify-recovery-example.mjs` for the public recovery example and its linked receipts. The scripts read committed Onyx evidence for synthetic clinic appointments.
 
 Built with [Gno](https://github.com/gnolang/gno), [Adena](https://adena.app/), [React](https://react.dev/) and [Vite](https://vite.dev/).

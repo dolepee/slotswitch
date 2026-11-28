@@ -127,7 +127,7 @@ if (crossClinicRefusal) {
 }
 
 if (duringClinic) {
-  const { clinic: id, proposal: proposalID, opened, finalSigner, unchanged } = duringClinic;
+  const { clinic: id, proposal: proposalID, opened, middleApprovals, finalSigner, unchanged, calendarRefusal } = duringClinic;
   const [current, exact, receipt, roster, { block }] = await Promise.all([
     readClinic(id, RECOVERY_REALM), readProposal(id, proposalID, RECOVERY_REALM),
     readReceipt(id, proposalID, RECOVERY_REALM), readRoster(id, RECOVERY_REALM), rpc("block", { height: opened.height }),
@@ -140,10 +140,20 @@ if (duringClinic) {
   assert.ok(exact.moves.every(move => move.approved));
   assert.ok(exact.moves.some(move => move.holder === finalSigner));
   assert.deepEqual(receipt.before, exact.moves.map(move => move.gives));
-  const proposed = await verifiedCall(opened, receipt.before[0].holder, "ProposeCycle",
-    [id, ...receipt.before.map(slot => slot.id), ...receipt.before.map(slot => slot.revision), exact.expiry], RECOVERY_REALM);
+  const argumentsForCycle = [id, ...receipt.before.map(slot => slot.id), ...receipt.before.map(slot => slot.revision), exact.expiry];
+  assert.ok(calendarRefusal.height < opened.height);
+  const conflict = await verifiedCall(calendarRefusal, receipt.before[0].holder, "ProposeCycle", argumentsForCycle, RECOVERY_REALM);
+  assert.match(conflict.error, /^A holder has an overlapping appointment\./);
+  const proposed = await verifiedCall(opened, receipt.before[0].holder, "ProposeCycle", argumentsForCycle, RECOVERY_REALM);
   assert.equal(proposed.error, undefined);
   assert.equal(proposed.returnID, proposalID);
+  assert.deepEqual(new Set([receipt.before[0].holder, ...middleApprovals.map(item => item.signer), finalSigner]),
+    new Set(exact.moves.map(move => move.holder)));
+  assert.equal(middleApprovals.length, 2);
+  for (const approval of middleApprovals) {
+    assert.ok(approval.height > opened.height && approval.height < duringClinic.height);
+    assert.equal((await verifiedCall(approval, approval.signer, "Approve", [id, proposalID, true], RECOVERY_REALM)).error, undefined);
+  }
   const settled = await verifiedCall(duringClinic, finalSigner, "ApproveAndSettle", [id, proposalID], RECOVERY_REALM);
   assert.equal(settled.error, undefined);
   for (const [index, before] of receipt.before.entries()) {
@@ -153,7 +163,7 @@ if (duringClinic) {
     assert.deepEqual(receipt.after[index], after);
     assert.deepEqual(roster.find(slot => slot.id === after.id), after);
   }
-  assert.ok(unchanged.start < openedAt && receipt.before.every(slot => slot.id !== unchanged.id));
+  assert.ok(unchanged.revision === 1 && receipt.before.every(slot => slot.id !== unchanged.id));
   assert.deepEqual(roster.find(slot => slot.id === unchanged.id), unchanged);
 }
 

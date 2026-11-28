@@ -183,7 +183,14 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
     {error && <p className="notice" role="status">{error} Showing the last confirmed view.</p>}
     {proposal ? <div className="clinic-grid">
       <ProposalPanel proposal={proposal} clinic={clinic} roster={roster} wallet={wallet} hasFreshRead={!error} readOnly={readOnly} realm={realm} />
-      <div>{receipt ? <ReceiptPanel receipt={receipt} /> : !readOnly && <Booking booking={myBooking} wallet={wallet} clinic={clinic}
+      <div>{receipt ? <ReceiptPanel receipt={receipt} footer={realm === RECOVERY_REALM ? <>
+        {receipt.time >= clinic.start && <p className="caption">Settled after the clinic opened. Every affected appointment was still ahead.</p>}
+        <div className="button-row">
+          <a className="button secondary" href={clinicHref(id, realm) + "?desk=a"}>Desk A roster</a>
+          <a className="button secondary" href={clinicHref(id, realm) + "?desk=b"}>Desk B roster</a>
+        </div>
+        <a href={blockLink(receipt.height)}>Onyx block {receipt.height.toLocaleString()} ↗</a>
+      </> : undefined} /> : !readOnly && <Booking booking={myBooking} wallet={wallet} clinic={clinic}
         showConnect={proposal.state !== "open"} />}</div>
     </div> : <div className={`clinic-grid${teamFirst ? " clinic-team-view" : ""}`}>
       {teamFirst && teamActions}

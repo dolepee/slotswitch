@@ -318,5 +318,41 @@
       "height": 1458752,
       "hash": "786EC168256CF52196409C829A722B1E41E3E2A6AEDF4C3F022FE6C94A28F5F8"
     }
-  ]
+  ],
+  "duringClinic": {
+    "height": 1479139,
+    "hash": "761E19C1A336EF337E359C0183C122F049E18D9BD72FF33B2115D11CA8EF5ADD",
+    "clinic": 1,
+    "proposal": 1,
+    "opened": {
+      "height": 1479119,
+      "hash": "3AC0D1C4C975E7428DEA14BA7F69CBB1308F28261EDA67DB7C0B455A5BD71BBC"
+    },
+    "middleApprovals": [
+      {
+        "height": 1479127,
+        "hash": "136A7411BF78B3FD20B5670652D1F9952196803A72B933851DA5FE30C851163B",
+        "signer": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a"
+      },
+      {
+        "height": 1479131,
+        "hash": "8E9205BF7339CB2F9027E4FC85CD03F45142B2E71F9BF3BF3AF4E1D72BFECF26",
+        "signer": "g1cxwfnv33s4rz3ggcdl58pyaz0svhr9x9v3l4h3"
+      }
+    ],
+    "finalSigner": "g18z5krhfz5l77d3vl3havm6gtnwudsj9rx4s5rm",
+    "unchanged": {
+      "id": 5,
+      "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+      "holder": "g15e4ra3f7p549zfln4mwk7g6vlc3ns5d2pecsuf",
+      "alias": "Team E",
+      "start": 1795887564,
+      "revision": 1,
+      "active": true
+    },
+    "calendarRefusal": {
+      "height": 1479096,
+      "hash": "9490120601D9B2BFE7133DB4F572EC14378C6FCBD05515D99770ACDC4A47A89C"
+    }
+  }
 }

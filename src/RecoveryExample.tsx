@@ -23,7 +23,7 @@ type RecoveryFixture = {
   refusals: Refusal[];
   crossClinicSettlements?: CrossClinicSettlement[];
   crossClinicRefusal?: TxRef;
-  duringClinic?: TxRef & { clinic: number; proposal: number };
+  duringClinic?: TxRef & { clinic: number; proposal: number; calendarRefusal: TxRef };
 };
 
 const readFixture = async (signal: AbortSignal): Promise<RecoveryFixture> => {
@@ -106,7 +106,10 @@ function RecoveryWorkspace({ fixture }: { fixture: RecoveryFixture }) {
     <section className="panel compact example-authority" aria-label="How permissions differ">
       <p>A coordinator who can edit both calendars can apply their assignment directly. SlotSwitch gives each desk control over issuing appointments. Every affected team authorizes its own move, and both desks read the same confirmed roster.</p>
       {import.meta.env.VITE_SLOTSWITCH_V4 === "true" && fixture.duringClinic &&
-        <a href={`/v4/clinic/${fixture.duringClinic.clinic}/proposal/${fixture.duringClinic.proposal}`}>See four teams rotate after a clinic opened ↗</a>}
+        <div className="button-row">
+          <a className="button secondary" href={`/v4/clinic/${fixture.duringClinic.clinic}/proposal/${fixture.duringClinic.proposal}`}>Four-team rotation after opening ↗</a>
+          <a href={resultLink(fixture.duringClinic.calendarRefusal.height)}>Calendar conflict refused ↗</a>
+        </div>}
     </section>
     <div className="example-workspace">
       <section className="panel example-editor" aria-labelledby="example-edit-heading">
