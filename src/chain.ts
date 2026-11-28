@@ -194,19 +194,26 @@ async function rpc<T>(method: RpcReadMethod, params: Record<string, string | num
     return await requestRead<T>(RPC + path, AbortSignal.timeout(RPC === ONYX_RPC ? 2500 : 5500));
   } catch (error) {
     if (!(error instanceof TransientReadError) || RPC !== ONYX_RPC) throw error;
-    // The official latest alias can move to another testnet. Keep native
-    // signing on RPC and use the alias for reads only after checking its tip.
-    const signal = AbortSignal.timeout(3000);
-    let status: RpcStatus;
+    // The official alias can move to another testnet. Check its tip before
+    // consuming its response. Signing continues to use the configured RPC.
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4700)]);
     try {
-      status = await requestRead<RpcStatus>(ONYX_READ_ALTERNATE + "/status", signal);
-      const tip = parseTip(status);
-      const age = Math.floor(Date.now() / 1000) - tip.time;
-      if (status.sync_info.catching_up !== false || tip.height < observedHeight || age > 90 || age < -30) throw error;
+      const verifiedStatus = requestRead<RpcStatus>(ONYX_READ_ALTERNATE + "/status", signal).then(status => {
+        const tip = parseTip(status);
+        const age = Math.floor(Date.now() / 1000) - tip.time;
+        if (status.sync_info.catching_up !== false || tip.height < observedHeight || age > 90 || age < -30) {
+          throw new ChainError("The alternate Onyx node is not current.");
+        }
+        return status;
+      });
+      if (method === "status") return await verifiedStatus as T;
+      const [, value] = await Promise.all([verifiedStatus, requestRead<T>(ONYX_READ_ALTERNATE + path, signal)]);
+      return value;
     } catch {
+      controller.abort();
       throw error;
     }
-    return method === "status" ? status as T : requestRead<T>(ONYX_READ_ALTERNATE + path, signal);
   }
 }
 

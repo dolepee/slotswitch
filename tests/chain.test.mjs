@@ -102,10 +102,10 @@ test("uses the official read alternate only on a current synced Onyx tip", async
 
   network = "new-testnet-1";
   await assert.rejects(evaluate("Clinic(1)"), /HTTP 503/);
-  assert.equal(fetch.mock.callCount(), 7);
+  assert.equal(fetch.mock.callCount(), 8);
 
   network = "onyx-1";
   time = "2020-01-01T00:00:00Z";
   await assert.rejects(evaluate("Clinic(1)"), /HTTP 503/);
-  assert.equal(fetch.mock.callCount(), 10);
+  assert.equal(fetch.mock.callCount(), 12);
 });
