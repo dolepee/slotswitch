@@ -34,13 +34,21 @@ function Home() {
   const [clinicError, setClinicError] = useState("");
   return <div className="hero">
     <div className="hero-intro">
-      <h1>Two mentor desks. <span>One confirmed roster.</span></h1>
-      <p className="hero-lead">Recover appointments when teams need a new time. Each desk issues its own bookings, each affected team approves its move, and one settlement updates the shared roster.</p>
-      <a className="button primary hero-example" href="/example">Try schedule recovery <span aria-hidden="true">→</span></a>
+      <div>
+        <h1>Two mentor desks. <span>One confirmed roster.</span></h1>
+        <p className="hero-lead">Recover appointments when teams need a new time. Each desk keeps control of its bookings. Every affected team approves its new time, then one Onyx transaction updates both rosters together.</p>
+        <a className="button primary hero-example" href="/example">Try schedule recovery <span aria-hidden="true">→</span></a>
+      </div>
+      {v4Enabled && <section className="hero-proof" aria-labelledby="hero-proof-title">
+        <h2 id="hero-proof-title">Four bookings recovered after opening</h2>
+        <p>Pair swaps matched none of these requests. All four bookings moved together, and the other eight stayed in place.</p>
+        <a className="text-action" href="/v4/clinic/10/proposal/1">Read the confirmed Onyx receipt <span aria-hidden="true">→</span></a>
+        <p className="hero-proof-source">Synthetic clinic on Onyx testnet</p>
+      </section>}
     </div>
     <section className="access" id="clinic-access" aria-labelledby="access-title">
       <h2 id="access-title">Find your appointment</h2>
-      <p className="muted" id="clinic-help">Paste the link from your desk, or enter its clinic number and version.</p>
+      <p className="muted" id="clinic-help">Paste the clinic link from your desk, or enter its number.</p>
       <form className="access-form" onSubmit={event => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
@@ -53,14 +61,13 @@ function Home() {
           window.location.assign(clinicHref(id, realm));
           return;
         }
-        setClinicError(id ? "Choose the version shown on your clinic link." : "Enter a SlotSwitch clinic link or a valid clinic number.");
+        setClinicError("Enter a SlotSwitch clinic link or a valid clinic number.");
       }}>
         <label>Clinic link or number<input name="clinic" required placeholder="Paste link or enter number"
           aria-invalid={Boolean(clinicError) || undefined}
           aria-describedby={clinicError ? "clinic-help clinic-error" : "clinic-help"}
           onChange={() => setClinicError("")} /></label>
-        <label>Version for numbers<select name="version" defaultValue="" onChange={() => setClinicError("")}>
-          <option value="">Choose a version</option>
+        <label>Clinic version<select name="version" defaultValue={currentRealm} onChange={() => setClinicError("")}>
           {[...enabledVersions].reverse().map(version => {
             const realm = realmForVersion(version);
             return <option key={version} value={realm}>{realm === currentRealm ? "Current clinics" : "Earlier clinics"} (V{version})</option>;
@@ -105,7 +112,23 @@ function WalletStatus({ wallet, creationLink }: { wallet: Wallet; creationLink?:
       <p className="caption">Check Adena’s activity first. If a transaction is still pending, use the confirmation check above. Refreshing the roster lets you review any remaining rows before you sign again.</p>
       <button className="button secondary" type="button" onClick={wallet.reviewSetupForRetry}>Refresh roster and allow retry</button>
     </details>}
+    {pending && wallet.canReviewDismissedRequest && <DismissedRequest key={`${pending.account}:${pending.start}:${pending.method}`} wallet={wallet} />}
   </div>;
+}
+
+function DismissedRequest({ wallet }: { wallet: Wallet }) {
+  const [closedWithoutApproving, setClosedWithoutApproving] = useState(false);
+  return <details className="wallet-retry">
+    <summary>Closed Adena without approving?</summary>
+    <p className="caption">If Adena shows a transaction for this request, verify its hash above. Onyx can check recent confirmed blocks before you review the action again.</p>
+    <label className="wallet-retry-check">
+      <input type="checkbox" checked={closedWithoutApproving} disabled={wallet.busy}
+        onChange={event => setClosedWithoutApproving(event.currentTarget.checked)} />
+      I closed the request without approving and checked Adena activity.
+    </label>
+    <button className="button secondary" type="button" disabled={!closedWithoutApproving || wallet.busy}
+      onClick={() => void wallet.reviewDismissedRequest(closedWithoutApproving)}>Check Onyx and unlock</button>
+  </details>;
 }
 
 function App() {

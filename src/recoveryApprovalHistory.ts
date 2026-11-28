@@ -14,15 +14,18 @@ type Fixture = {
     after: Reservation[];
     opened: TxRef;
     middleApprovals: SignedRef[];
-    earlyRefusal: SignedRef;
+    earlyRefusal?: SignedRef;
     finalSigner: string;
   };
 };
 type Event = TxRef & { actor: string; action: string; rejected?: boolean };
 
-// The published fixture records the transaction hashes for this one rotation.
 export function isRecordedRecovery(realm: string, clinic: number, proposal: number) {
-  return realm === RECOVERY_REALM && clinic === 1 && proposal === 1;
+  return realm === RECOVERY_REALM && (clinic === 1 || clinic === 10) && proposal === 1;
+}
+
+export function recoveryProofPath(clinic: number) {
+  return clinic === 10 ? "/hosted-recovery-proof.json" : "/recovery-example.json";
 }
 
 function isReference(value: unknown): value is TxRef {
@@ -57,20 +60,21 @@ export function recoveryApprovalHistory(fixture: unknown, realm: string, proposa
 
   const { opened, middleApprovals, earlyRefusal } = evidence;
   if (!Array.isArray(middleApprovals) || middleApprovals.length !== 2) return;
+  if ((receipt.clinic === 1 && !isReference(earlyRefusal)) || (receipt.clinic === 10 && earlyRefusal !== undefined)) return;
   const [second, third] = middleApprovals;
-  const references = [opened, earlyRefusal, second, third, evidence];
+  const references = [opened, ...(earlyRefusal ? [earlyRefusal] : []), second, third, evidence];
   if (!references.every((event, index) => isReference(event) &&
       (index === 0 || references[index - 1].height < event.height)) ||
       new Set(references.map(event => event.hash)).size !== references.length) return;
 
   const [proposer, secondTeam, thirdTeam, finalTeam] = receipt.before;
-  if (second.signer !== secondTeam.holder || earlyRefusal.signer !== second.signer ||
+  if (second.signer !== secondTeam.holder || (earlyRefusal && earlyRefusal.signer !== second.signer) ||
       third.signer !== thirdTeam.holder || evidence.finalSigner !== finalTeam.holder ||
       new Set(receipt.before.map(slot => slot.holder)).size !== 4) return;
 
   return [
     { ...opened, actor: proposer.alias, action: "Proposed the rotation and approved their move" },
-    { ...earlyRefusal, actor: secondTeam.alias, action: "Tried to settle before all teams approved", rejected: true },
+    ...(earlyRefusal ? [{ ...earlyRefusal, actor: secondTeam.alias, action: "Tried to settle before all teams approved", rejected: true }] : []),
     { ...second, actor: secondTeam.alias, action: "Approved their move" },
     { ...third, actor: thirdTeam.alias, action: "Approved their move" },
     { height: evidence.height, hash: evidence.hash, actor: finalTeam.alias, action: "Gave the final approval and settled all four bookings" },

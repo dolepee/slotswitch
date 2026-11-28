@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   NETWORK, REALM, RECOVERY_REALM, RELEASE_REALM, TRANSFER_REALM, findResult, isSlotSwitchRealm, realmForVersion, versionForRealm,
 } from "../src/chain.ts";
+import { canReviewDismissedRequest, scanDismissedRequest } from "../src/wallet.ts";
 
 const account = "g1" + "q".repeat(38);
 const chainTip = height => ({
@@ -37,6 +38,62 @@ function call(holder, realm, method, args, extraFields = []) {
 function signedCall(holder, realm, method, args, extraFields = []) {
   return Buffer.concat([call(holder, realm, method, args, extraFields), field(18, "fee and gas")]);
 }
+
+const pendingApproval = {
+  start: 100, account, action: "Exchange approval", realm: RECOVERY_REALM, method: "Approve", args: ["10", "1", "true"],
+};
+
+test("dismissal review is limited to guarded V4 single requests without evidence of signing", () => {
+  assert.equal(canReviewDismissedRequest(pendingApproval), true);
+  for (const constraint of [
+    { hash: knownHash }, { candidate: knownHash }, { hadWalletHash: true }, { locatedHeight: 102 }, { hint: 102 },
+    { realm: REALM }, { method: "Create", creation: "clinic" }, { calls: [pendingApproval] },
+  ]) {
+    assert.equal(canReviewDismissedRequest({ ...pendingApproval, ...constraint }), false, JSON.stringify(constraint));
+  }
+});
+
+test("dismissal review only reaches a captured head after a contiguous exact-intent scan", async t => {
+  const inspected = [];
+  mockRPC(t, (method, params) => {
+    if (method === "status") return { result: chainTip(112) };
+    assert.equal(method, "block");
+    const height = Number(params.get("height"));
+    inspected.push(height);
+    return { result: { block: { header: { height, chain_id: NETWORK }, data: { txs: [] } } } };
+  });
+  assert.equal((await scanDismissedRequest(pendingApproval, 100)).reachedHead, false);
+  assert.deepEqual(inspected, []);
+  const scan = await scanDismissedRequest(pendingApproval, 112);
+  assert.equal(scan.reachedHead, true);
+  assert.equal(scan.pending.nextHeight, 113);
+  assert.deepEqual(inspected, Array.from({ length: 13 }, (_, index) => index + 100));
+});
+
+test("dismissal review holds an incomplete or interrupted lookup and reports a matching commitment", async t => {
+  const raw = signedCall(account, RECOVERY_REALM, pendingApproval.method, pendingApproval.args);
+  let failure = true;
+  mockRPC(t, (method, params) => {
+    if (method === "status") return { result: chainTip(122) };
+    const height = Number(params.get("height"));
+    if (method === "block_results") return { result: { results: { deliver_tx: [delivered] } } };
+    assert.equal(method, "block");
+    if (height === 104 && failure) return { error: { message: "Block temporarily unavailable" } };
+    const txs = height === 119 ? [raw.toString("base64")] : [];
+    return { result: { block: { header: { height, chain_id: NETWORK }, data: { txs } } } };
+  });
+  const interrupted = await scanDismissedRequest(pendingApproval, 122);
+  assert.equal(interrupted.reachedHead, false);
+  assert.equal(interrupted.search.unavailable, true);
+  assert.equal(interrupted.pending.nextHeight, 104);
+  failure = false;
+  const incomplete = await scanDismissedRequest(pendingApproval, 122);
+  assert.equal(incomplete.reachedHead, false);
+  assert.equal(incomplete.pending.nextHeight, 118);
+  const matching = await scanDismissedRequest(incomplete.pending, 122);
+  assert.equal(matching.reachedHead, false);
+  assert.deepEqual(matching.search.result?.ref, { height: 119, hash: hashOf(raw) });
+});
 
 test("resolves a verified indexed transaction without relying on status", async t => {
   const calls = [];

@@ -1,0 +1,105 @@
+{
+  "chain": "onyx-1",
+  "synthetic": true,
+  "duringClinic": {
+    "realm": "gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotswitch/v4",
+    "clinic": 10,
+    "proposal": 1,
+    "settledAt": 1795899604,
+    "before": [
+      {
+        "id": 1,
+        "issuer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "holder": "g18z5krhfz5l77d3vl3havm6gtnwudsj9rx4s5rm",
+        "alias": "Team 1",
+        "start": 1795902960,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 7,
+        "issuer": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+        "holder": "g1xwxxnvsqfcv88wk0y43q5s7n5lcp3hzll797xy",
+        "alias": "Team 2",
+        "start": 1795903860,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 2,
+        "issuer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "holder": "g1gh7fv8dwwcjky5vzndtnqrmxvsh0puh70tklul",
+        "alias": "Team 3",
+        "start": 1795904760,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 8,
+        "issuer": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+        "holder": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+        "alias": "Team 4",
+        "start": 1795905660,
+        "revision": 1,
+        "active": true
+      }
+    ],
+    "after": [
+      {
+        "id": 1,
+        "issuer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "holder": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+        "alias": "Team 4",
+        "start": 1795902960,
+        "revision": 2,
+        "active": true
+      },
+      {
+        "id": 7,
+        "issuer": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+        "holder": "g18z5krhfz5l77d3vl3havm6gtnwudsj9rx4s5rm",
+        "alias": "Team 1",
+        "start": 1795903860,
+        "revision": 2,
+        "active": true
+      },
+      {
+        "id": 2,
+        "issuer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "holder": "g1xwxxnvsqfcv88wk0y43q5s7n5lcp3hzll797xy",
+        "alias": "Team 2",
+        "start": 1795904760,
+        "revision": 2,
+        "active": true
+      },
+      {
+        "id": 8,
+        "issuer": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+        "holder": "g1gh7fv8dwwcjky5vzndtnqrmxvsh0puh70tklul",
+        "alias": "Team 3",
+        "start": 1795905660,
+        "revision": 2,
+        "active": true
+      }
+    ],
+    "opened": {
+      "height": 1483986,
+      "hash": "EE45B70CE6940386A93949DBE20A4FF31B4D7D8CE9D0AA1F5345CC85578CD22D"
+    },
+    "middleApprovals": [
+      {
+        "height": 1483997,
+        "hash": "4FE90FD28E42DAAE7F3B2BE8F52275E15CECF6449BCD7D5E1100FCA1E46FF96B",
+        "signer": "g1xwxxnvsqfcv88wk0y43q5s7n5lcp3hzll797xy"
+      },
+      {
+        "height": 1484006,
+        "hash": "C294B5D2539141120033C73474C562CFBEFFFC1E485AD7DC63155094F84A662B",
+        "signer": "g1gh7fv8dwwcjky5vzndtnqrmxvsh0puh70tklul"
+      }
+    ],
+    "finalSigner": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+    "height": 1484011,
+    "hash": "7339DC0A435B2C81186E97D26EDA9AED41BDE37972B9C9A4B0F0C587F732DCBB"
+  }
+}

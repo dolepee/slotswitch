@@ -129,12 +129,15 @@ export function BulkSetup({ clinic, roster, chainTime, realm, wallet, hasFreshRe
           {item.note && <span className="form-message">{item.note}</span>}
         </li>)}
       </ul>
+      {!!amount && <p className="caption" id="bulk-sign-costs">
+        {accepted ? "The issuing desk" : "Desk A"} pays the fee and storage deposit for these rows. Review the amount in Adena before approving. <a href="https://faucet.gno.land/" target="_blank" rel="noreferrer">Get test GNOT on Onyx</a>.
+      </p>}
       {!!ready.length && <div className="bulk-sign button-row">
         <label>Rows per signature<select value={chunkSize} disabled={controlLocked}
           onChange={event => setChunkSize(Number(event.target.value))}>
           {[1, 4, 6, 12].map(size => <option value={size} key={size}>{size} {size === 1 ? "row" : "rows"}</option>)}
         </select></label>
-        <button type="button" className="button primary" disabled={!hasFreshRead || !wallet.ready || controlLocked}
+        <button type="button" className="button primary" disabled={!hasFreshRead || !wallet.ready || controlLocked} aria-describedby="bulk-sign-costs"
           onClick={() => void signBatch()}>{checking ? "Checking batch…" : `Sign ${amount} ${scope}${amount === 1 ? "" : "s"}`}</button>
       </div>}
       {!!amount && <p className="caption">The next signature covers the marked rows. Confirmed rows stay out of later batches.

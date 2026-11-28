@@ -86,8 +86,8 @@ function overlappingMoves(data: RecoveryData, slots: Reservation[]) {
   return slots.filter((slot, index) => hasConflict(data, slot, slots[(index + 1) % slots.length]));
 }
 
-async function readSchedule(id: number, realm: string, useCalendars = true): Promise<RecoveryData> {
-  if (realm === RECOVERY_REALM && useCalendars) {
+async function readSchedule(id: number, realm: string): Promise<RecoveryData> {
+  if (realm === RECOVERY_REALM) {
     try {
       const { clinic, roster, chainTime, conflicts } = await readRecoverySchedule(id, realm);
       return { clinic, roster, chainTime, realm,
@@ -573,13 +573,16 @@ export function Recovery({ id, refresh, wallet, realm = REALM, readOnly = false 
     let active = true;
     let poll: number;
     async function read() {
+      let retry = !showStatus;
       try {
-        const snapshot = await readSchedule(id, realm, !showStatus);
+        const snapshot = showStatus ? { clinic: await readClinic(id, realm), roster: [], chainTime: 0, realm } :
+          await readSchedule(id, realm);
         if (active) { setData(snapshot); setError(""); }
       } catch (reason) {
         if (active) setError(reason instanceof Error ? reason.message : "Onyx could not load the clinic.");
+        retry = true;
       }
-      if (active) poll = window.setTimeout(read, 15000);
+      if (active && retry) poll = window.setTimeout(read, 15000);
     }
     void read();
     return () => { active = false; window.clearTimeout(poll); };
@@ -590,7 +593,7 @@ export function Recovery({ id, refresh, wallet, realm = REALM, readOnly = false 
   const clearanceUnavailable = !showStatus && realm === RECOVERY_REALM && data && !error && !calendarChecked(data) && data.chainTime < data.clinic.cutoff;
   const workspaceStatus = data && !readOnly && !invalidLink && realm === RECOVERY_REALM &&
     (!link || "response" in link || "track" in link) && <RecoveryStatus
-      clinic={data.clinic} realm={realm} roster={data.roster} hasFreshRead={!error} refresh={refresh}
+      clinic={data.clinic} realm={realm} refresh={refresh}
       trackedIds={tracked} incomingId={incomingId} updateTracking={updateTracking} />;
   return <div className="recovery">
     <header className="page-head recovery-head">
@@ -611,8 +614,8 @@ export function Recovery({ id, refresh, wallet, realm = REALM, readOnly = false 
       <button type="button" className="button secondary" onClick={() => setCheckAgain(previous => previous + 1)}>Retry calendar checks</button>
     </div>}
     {incomingId !== undefined && workspaceStatus}
-    {sharedIds ? data ? <RecoveryStatus key={location.hash} clinic={data.clinic} realm={realm} roster={data.roster}
-      hasFreshRead={!error} refresh={refresh} sharedIds={sharedIds} /> : !error && <p className="panel muted" role="status">Reading the clinic roster on Onyx.</p> :
+    {sharedIds ? data ? <RecoveryStatus key={location.hash} clinic={data.clinic} realm={realm}
+      refresh={refresh} sharedIds={sharedIds} /> : !error && <p className="panel muted" role="status">Opening recovery status on Onyx.</p> :
       readOnly ? <section className="panel narrow"><h2>Recovery for this clinic has ended</h2>
       <p className="muted">The clinic roster and its exchange receipts are still available.</p>
       <a className="button secondary" href="/example">Try the recovery example</a></section> :

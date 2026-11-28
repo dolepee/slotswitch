@@ -4,6 +4,7 @@ import type { IntendedCall, PendingTx, TxRef } from "./chain.ts";
 
 type Account = { address: string; chainId: string };
 type WalletReply<T> = { status: string; type?: string; message?: string; data?: T };
+type WalletPending = PendingTx & { hadWalletHash?: boolean };
 type SetupCall = { method: string; args: (string | number | boolean)[] };
 type ContractCall = {
   type: "/vm.m_call";
@@ -80,9 +81,9 @@ function isSetupBatch(value: unknown, clinic: number | undefined, realm: string 
     call.args.every((arg: unknown) => typeof arg === "string"));
 }
 
-function readPending(): PendingTx | null {
+function readPending(): WalletPending | null {
   try {
-    const value: PendingTx | null = JSON.parse(sessionStorage.getItem(sessionKey) || "null");
+    const value: WalletPending | null = JSON.parse(sessionStorage.getItem(sessionKey) || "null");
     if (!value || !addressPattern.test(value.account) || typeof value.action !== "string" ||
         !Number.isSafeInteger(value.start) || value.start < 0 || (value.realm && !isSlotSwitchRealm(value.realm))) return null;
     const batch = isSetupBatch(value.calls, value.clinic, value.realm);
@@ -91,7 +92,8 @@ function readPending(): PendingTx | null {
       Array.isArray(value.args) && value.args.every(arg => typeof arg === "string"));
     const hash = value.hash ? normalHash(value.hash) : undefined;
     if (!hash && !hasIntent) return null;
-    return { ...value, hash, candidate: !hash && hasIntent && value.candidate ? normalHash(value.candidate) : undefined,
+    return { ...value, hash, hadWalletHash: value.hadWalletHash === true || Boolean(hash),
+      candidate: !hash && hasIntent && value.candidate ? normalHash(value.candidate) : undefined,
       hint: validID(value.hint) ? value.hint : undefined, hintChecked: value.hintChecked === true,
       nextHeight: validID(value.nextHeight) && value.nextHeight >= value.start ? value.nextHeight : undefined,
       locatedHeight: validID(value.locatedHeight) ? value.locatedHeight : undefined };
@@ -120,6 +122,38 @@ type MessageStage = "review" | "checking" | "unknown" | "unconfirmed" | "confirm
 type PendingState = "checking" | "unconfirmed" | "unknown";
 interface Message { text: string; stage: MessageStage; ref?: TxRef; error?: boolean; installAdena?: boolean }
 type Confirmed = { ref: TxRef; returnID?: number };
+type TransactionSearch = Awaited<ReturnType<typeof findResult>>;
+
+// These V4 methods operate on a specific booking or proposal, or the realm
+// rejects a duplicate request. Creating a new clinic has neither property.
+const reviewableSingleMethods = new Set([
+  "Enroll", "Accept", "Issue", "OfferSlot", "AssignSlot", "CancelSlot", "ProposeMember", "ApproveMember", "WithdrawMember",
+  "Propose", "ProposeCycle", "Approve", "ApproveAndSettle", "Settle", "Withdraw",
+  "ProposeTransfer", "ApproveTransfer", "SettleTransfer", "CancelTransfer",
+]);
+
+export function canReviewDismissedRequest(tx: WalletPending | null): tx is WalletPending {
+  return Boolean(tx?.realm === RECOVERY_REALM && tx.creation !== "clinic" && tx.method && reviewableSingleMethods.has(tx.method) &&
+    tx.args && !tx.calls && !tx.hash && !tx.hadWalletHash && !tx.candidate && tx.hint === undefined && tx.locatedHeight === undefined);
+}
+
+export async function scanDismissedRequest(tx: WalletPending, head: number): Promise<{
+  pending: WalletPending; search?: TransactionSearch; reachedHead: boolean;
+}> {
+  let pending = tx;
+  if (!canReviewDismissedRequest(tx) || head < tx.start + 1) return { pending, reachedHead: false };
+  for (let index = 0; index < 3; index++) {
+    const search = await findResult(pending);
+    const next = { ...pending, ...search.progress };
+    if (search.result || search.unavailable || search.mismatch || next.locatedHeight !== undefined) {
+      return { pending: next, search, reachedHead: false };
+    }
+    if (next.nextHeight !== undefined && next.nextHeight > head) return { pending: next, search, reachedHead: true };
+    if (next.nextHeight === pending.nextHeight) return { pending: next, search, reachedHead: false };
+    pending = next;
+  }
+  return { pending, reachedHead: false };
+}
 
 function refusedByWallet(type: string | undefined) {
   // Adena also reports TRANSACTION_REJECTED if its popup closes after
@@ -146,7 +180,7 @@ async function waitForSubmission<T>(reply: Promise<T>): Promise<T> {
 
 export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
   const [account, setAccount] = useState<Account>();
-  const [pending, setPending] = useState<PendingTx | null>(readPending);
+  const [pending, setPending] = useState<WalletPending | null>(readPending);
   const [creation, setCreation] = useState<Creation | null>(readCreation);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message>();
@@ -167,7 +201,7 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
     setBusy(false);
   }
 
-  function savePending(tx: PendingTx | null) {
+  function savePending(tx: WalletPending | null) {
     currentPending.current = tx;
     remember(sessionKey, tx);
     setPending(tx);
@@ -210,7 +244,31 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
     }
   }
 
-  async function resolve(initial: PendingTx, retries: number): Promise<Confirmed | undefined> {
+  function applyConfirmation(tx: PendingTx, response: NonNullable<TransactionSearch["result"]>): Confirmed | undefined {
+    const id = response.returnID;
+    // Pending confirmations created before this metadata was added still recover their link.
+    const kind = tx.creation ?? (tx.action === "Clinic draft" ? "clinic" :
+      tx.action === "Exchange proposal" ? "proposal" : undefined);
+    if (kind) clearCreation();
+    if (!response.error && validID(id)) {
+      const realm = tx.realm ?? REALM;
+      const created: Creation | undefined = kind === "clinic" ? { kind, id, account: tx.account, realm } :
+        kind === "proposal" && validID(tx.clinic) ? { kind, id, clinic: tx.clinic, account: tx.account, realm } :
+        kind === "transfer" && supportsTransfer(realm) ? { kind, id, account: tx.account, realm } : undefined;
+      if (created) {
+        if (created.kind === "proposal") rememberProposal(created);
+        remember(creationKey, created);
+        setCreation(created);
+      }
+    }
+    savePending(null);
+    setMessage({ text: response.error || `${tx.action} confirmed in block ${response.ref.height.toLocaleString()}.`,
+      stage: response.error ? "failed" : "confirmed", ref: response.ref, error: Boolean(response.error) });
+    onConfirmed();
+    return response.error ? undefined : response;
+  }
+
+  async function resolve(initial: WalletPending, retries: number): Promise<Confirmed | undefined> {
     let tx = initial;
     if (!tx.hash && !tx.candidate && !hasTransactionIntent(tx)) {
       setMessage({ text: unknownSubmission, stage: "unknown" });
@@ -219,32 +277,9 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
     let unavailable = false;
     for (let attempt = 0; attempt < retries; attempt++) {
       const search = await findResult(tx);
-      const response = search.result;
-      if (response) {
-        const id = response.returnID;
-        // Pending confirmations created before this metadata was added still recover their link.
-        const kind = tx.creation ?? (tx.action === "Clinic draft" ? "clinic" :
-          tx.action === "Exchange proposal" ? "proposal" : undefined);
-        if (kind) clearCreation();
-        if (!response.error && validID(id)) {
-          const realm = tx.realm ?? REALM;
-          const created: Creation | undefined = kind === "clinic" ? { kind, id, account: tx.account, realm } :
-            kind === "proposal" && validID(tx.clinic) ? { kind, id, clinic: tx.clinic, account: tx.account, realm } :
-            kind === "transfer" && supportsTransfer(realm) ? { kind, id, account: tx.account, realm } : undefined;
-          if (created) {
-            if (created.kind === "proposal") rememberProposal(created);
-            remember(creationKey, created);
-            setCreation(created);
-          }
-        }
-        savePending(null);
-        setMessage({ text: response.error || `${tx.action} confirmed in block ${response.ref.height.toLocaleString()}.`,
-          stage: response.error ? "failed" : "confirmed", ref: response.ref, error: Boolean(response.error) });
-        onConfirmed();
-        return response.error ? undefined : response;
-      }
+      if (search.result) return applyConfirmation(tx, search.result);
       if (search.mismatch) {
-        savePending({ ...tx, hash: undefined, candidate: undefined, hint: undefined,
+        savePending({ ...tx, hadWalletHash: tx.hadWalletHash || Boolean(tx.hash), hash: undefined, candidate: undefined, hint: undefined,
           hintChecked: undefined, nextHeight: undefined, locatedHeight: undefined });
         setMessage({ text: "That confirmed transaction does not match this wallet request. Check the hash in Adena activity.",
           stage: "unknown", error: true });
@@ -284,6 +319,46 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
       savePending(checking);
       setMessage({ text: "Checking that hash against the exact wallet request on Onyx.", stage: "checking" });
       await resolve(checking, 1);
+    } finally {
+      end();
+    }
+  }
+
+  async function reviewDismissedRequest(confirmedNotApproved: boolean) {
+    const tx = currentPending.current;
+    if (!confirmedNotApproved || !canReviewDismissedRequest(tx) || !begin()) return;
+    setMessage({ text: "Checking for this exact request on Onyx before unlocking.", stage: "checking" });
+    try {
+      const active = await selectedAccount();
+      if (active.address !== tx.account || active.chainId !== NETWORK) {
+        setMessage({ text: "Select the original Onyx account in Adena to finish checking this request.", stage: "unknown" });
+        return;
+      }
+      const tip = await readTip();
+      const age = Math.floor(Date.now() / 1000) - tip.time;
+      if (age > 90 || age < -30 || tip.height < tx.start + 1) {
+        setMessage({ text: "Wait for a current Onyx block and check again. This request is still pending.", stage: "unknown" });
+        return;
+      }
+      const scan = await scanDismissedRequest(tx, tip.height);
+      if (scan.search?.result) {
+        applyConfirmation(scan.pending, scan.search.result);
+        return;
+      }
+      if (!scan.reachedHead || Math.floor(Date.now() / 1000) - tip.time > 90) {
+        savePending(scan.pending);
+        setMessage({
+          text: "Onyx did not finish checking the request. Check again to continue from the last verified block.",
+          stage: "unknown",
+        });
+        return;
+      }
+      savePending(null);
+      setMessage({ text: `No matching request was found in committed Onyx blocks through ${tip.height.toLocaleString()}. Review the latest state before signing again.`,
+        stage: "review" });
+      onConfirmed();
+    } catch {
+      setMessage({ text: "Unable to verify this request on Onyx. It is still pending. Check Adena and try again.", stage: "unknown", error: true });
     } finally {
       end();
     }
@@ -372,7 +447,9 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
         return;
       }
       const height = Number(reply.data.height);
-      const tx: PendingTx = { ...intent, hash: normalHash(reply.data.hash), hint: validID(height) ? height : undefined };
+      const acknowledged: WalletPending = { ...intent, hadWalletHash: true };
+      savePending(acknowledged);
+      const tx = { ...acknowledged, hash: normalHash(reply.data.hash), hint: validID(height) ? height : undefined };
       savePending(tx);
       setMessage({ text: reply.status === "success" ? "Transaction submitted. Waiting for Onyx confirmation." :
         "Adena returned an error. Checking whether Onyx committed this transaction.", stage: "checking" });
@@ -410,6 +487,7 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
   const pendingState: PendingState | undefined = !pending ? undefined :
     busy && message?.stage !== "review" ? "checking" : pending.hash ? "unconfirmed" : "unknown";
   return { account, busy, pending, pendingState, creation: confirmedCreation, clearCreation, message, connect, send, sendBatch, refreshPending, reconcilePending, reviewSetupForRetry,
+    canReviewDismissedRequest: canReviewDismissedRequest(pending), reviewDismissedRequest,
     ready: account?.chainId === NETWORK && !busy && !pending };
 }
 

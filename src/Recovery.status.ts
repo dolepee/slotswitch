@@ -1,7 +1,20 @@
-import { RECOVERY_REALM } from "./chain.ts";
+import { RECOVERY_REALM, readProposal, readRoster, readTip } from "./chain.ts";
 import { allowClinicLink, clinicHref } from "./routes.ts";
 
 export const maxStatusProposals = 12;
+
+export async function readRecoveryStatusSnapshot(clinic: number, realm: string, ids: readonly number[]) {
+  const { height } = await readTip();
+  if (height <= 0) throw new Error("Onyx has no confirmed block to read.");
+  const [roster, proposals] = await Promise.all([
+    readRoster(clinic, realm, height),
+    Promise.all(ids.map(id => readProposal(clinic, id, realm, height))),
+  ]);
+  if (proposals.some((proposal, index) => proposal.clinic !== clinic || proposal.id !== ids[index])) {
+    throw new Error("Onyx returned an unexpected proposal.");
+  }
+  return { height, roster, proposals };
+}
 
 export function statusProposalIds(value: unknown): number[] | undefined {
   if (!Array.isArray(value) || value.length > maxStatusProposals ||

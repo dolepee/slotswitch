@@ -1,9 +1,34 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { RECOVERY_REALM, REALM } from "../src/chain.ts";
-import { proposalIdFromLink, readStatusLink, recoveryHandoffHref, recoveryStatusHref, statusProposalIds } from "../src/Recovery.status.ts";
+import { proposalIdFromLink, readRecoveryStatusSnapshot, readStatusLink, recoveryHandoffHref, recoveryStatusHref, statusProposalIds } from "../src/Recovery.status.ts";
 
 const origin = "https://slotswitch.dolepee.com";
+
+test("a tracking refresh pins both rosters and all proposal reads to one committed height", async t => {
+  const reads = JSON.parse(readFileSync(new URL("./fixtures/gnodev-reads.json", import.meta.url), "utf8"));
+  const requested = [];
+  t.mock.method(globalThis, "fetch", async input => {
+    const url = new URL(input);
+    if (url.pathname === "/status") return Response.json({ result: {
+      node_info: { network: "onyx-1" },
+      sync_info: { latest_block_height: "1484011", latest_block_time: "2026-11-28T21:00:04Z" },
+    } });
+    const data = Buffer.from(url.searchParams.get("data").slice(2), "hex").toString("utf8");
+    const expression = data.slice(RECOVERY_REALM.length + 1);
+    requested.push([expression, url.searchParams.get("height")]);
+    assert.ok(reads[expression]);
+    return Response.json({ result: { response: { ResponseBase: { Data: Buffer.from(JSON.stringify(reads[expression])).toString("base64") } } } });
+  });
+  const snapshot = await readRecoveryStatusSnapshot(1, RECOVERY_REALM, [1, 5]);
+  assert.equal(snapshot.height, 1484011);
+  assert.equal(snapshot.roster.length, 4);
+  assert.deepEqual(snapshot.proposals.map(proposal => proposal.id), [1, 5]);
+  assert.deepEqual(requested, [
+    ["Roster(1)", "1484011"], ["Proposal(1,1)", "1484011"], ["Proposal(1,5)", "1484011"],
+  ]);
+});
 
 test("a recovery status link carries only its version, clinic, realm and proposal ids", () => {
   const url = new URL(recoveryStatusHref(42, RECOVERY_REALM, [8, 15], origin));

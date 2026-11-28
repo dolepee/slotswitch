@@ -1,21 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { deadlineTime, localTime, readProposal } from "./chain.ts";
+import { blockLink, deadlineTime, localTime, readProposal } from "./chain.ts";
 import type { Clinic, Proposal, Reservation } from "./chain.ts";
 import { clinicHref, proposalHref } from "./routes.ts";
-import { maxStatusProposals, proposalIdFromLink, recoveryStatusHref } from "./Recovery.status.ts";
+import { maxStatusProposals, proposalIdFromLink, readRecoveryStatusSnapshot, recoveryStatusHref } from "./Recovery.status.ts";
 import { ShareLink } from "./Recovery.ShareLink.tsx";
-
-type ProposalSnapshot = { proposal?: Proposal; unavailable?: boolean };
 
 const statuses: Record<string, string> = {
   blocked: "Calendar conflict", stale: "Booking changed", expired: "Expired", closed: "Closed or unavailable", settled: "Settled",
 };
 
-function ExchangeStatus({ snapshot }: { snapshot?: ProposalSnapshot }) {
-  if (!snapshot) return <p className="caption">Checking Onyx…</p>;
-  const { proposal, unavailable } = snapshot;
-  if (!proposal) return <p className="caption">Onyx could not load this exchange.</p>;
+function ExchangeStatus({ proposal, unavailable }: { proposal?: Proposal; unavailable: boolean }) {
+  if (!proposal) return <p className="caption">{unavailable ? "Onyx could not load this exchange." : "Checking Onyx…"}</p>;
   const pending = proposal.moves.filter(move => !move.approved).map(move => move.gives.alias || "A team");
   const status = proposal.state === "open" ? (pending.length ? "Waiting for approvals" : "Ready to settle") :
     statuses[proposal.state] ?? "Status unavailable";
@@ -31,11 +27,14 @@ function ExchangeStatus({ snapshot }: { snapshot?: ProposalSnapshot }) {
   </>;
 }
 
-function ConfirmedDeskRosters({ clinic, realm, roster, hasFreshRead }: {
-  clinic: Clinic; realm: string; roster: Reservation[]; hasFreshRead: boolean;
+function ConfirmedDeskRosters({ clinic, realm, roster, height, unavailable }: {
+  clinic: Clinic; realm: string; roster: Reservation[]; height: number; unavailable: boolean;
 }) {
   return <div className="recovery-status-rosters">
-    <div><h3>Desk rosters</h3><p className="caption">{hasFreshRead ? "Confirmed on Onyx." : "Last confirmed roster. Onyx could not refresh it."}</p></div>
+    <div><h3>Desk rosters</h3><p className="caption">
+      {unavailable ? "Last confirmed roster at " : "Confirmed at "}
+      <a href={blockLink(height)}>Onyx block {height.toLocaleString("en-US")}</a>.
+    </p></div>
     <div className="recovery-status-desks">
       {clinic.issuers.slice(0, 2).map((address, index) => {
         const desk = index === 0 ? "A" : "B";
@@ -54,15 +53,16 @@ function ConfirmedDeskRosters({ clinic, realm, roster, hasFreshRead }: {
 }
 
 export function RecoveryStatus(props: {
-  clinic: Clinic; realm: string; roster: Reservation[]; hasFreshRead: boolean; refresh: number; sharedIds: number[];
+  clinic: Clinic; realm: string; refresh: number; sharedIds: number[];
 } | {
-  clinic: Clinic; realm: string; roster: Reservation[]; hasFreshRead: boolean; refresh: number;
+  clinic: Clinic; realm: string; refresh: number;
   sharedIds?: undefined; trackedIds: number[]; incomingId?: number; updateTracking: (id: number, track: boolean) => boolean;
 }) {
-  const { clinic, realm, roster, hasFreshRead, refresh, sharedIds } = props;
+  const { clinic, realm, refresh, sharedIds } = props;
   const ids = sharedIds ?? props.trackedIds;
   const incomingId = props.sharedIds ? undefined : props.incomingId;
-  const [snapshots, setSnapshots] = useState<Record<number, ProposalSnapshot>>({});
+  const [snapshot, setSnapshot] = useState<Awaited<ReturnType<typeof readRecoveryStatusSnapshot>>>();
+  const [unavailable, setUnavailable] = useState(false);
   const [input, setInput] = useState("");
   const [adding, setAdding] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -74,19 +74,16 @@ export function RecoveryStatus(props: {
     let active = true;
     let timer: number;
     async function read() {
-      const results = await Promise.allSettled(ids.map(async id => {
-        const proposal = await readProposal(clinic.id, id, realm);
-        if (proposal.clinic !== clinic.id || proposal.id !== id) throw new Error("Unexpected Onyx proposal.");
-        return proposal;
-      }));
-      if (!active) return;
-      setSnapshots(previous => Object.fromEntries(results.map((result, index) => {
-        const id = ids[index];
-        const value = result.status === "fulfilled" ? { proposal: result.value } :
-          { proposal: previous[id]?.proposal, unavailable: true };
-        return [id, value];
-      })));
-      timer = window.setTimeout(read, 15000);
+      try {
+        const next = await readRecoveryStatusSnapshot(clinic.id, realm, ids);
+        if (active) {
+          setSnapshot(previous => previous && previous.height > next.height ? previous : next);
+          setUnavailable(false);
+        }
+      } catch {
+        if (active) setUnavailable(true);
+      }
+      if (active) timer = window.setTimeout(read, 15000);
     }
     void read();
     return () => { active = false; window.clearTimeout(timer); };
@@ -109,7 +106,6 @@ export function RecoveryStatus(props: {
         setFeedback("Onyx could not confirm this proposal. Ask the team for a current proposal link.");
         return;
       }
-      setSnapshots(previous => ({ ...previous, [id]: { proposal } }));
       update(id, true, `Exchange #${id} added.`);
       setInput("");
     } catch { setFeedback("Onyx could not check the proposal. Try again."); }
@@ -138,13 +134,16 @@ export function RecoveryStatus(props: {
         </button>
       </div>}
     {ids.length > 0 && <ul className="recovery-status-exchanges">
-      {ids.map(id => <li key={id}>
-        <div><h3>Exchange #{id}</h3><ExchangeStatus snapshot={snapshots[id]} /></div>
-        <div className="recovery-status-actions"><a href={proposalHref(clinic.id, id, realm)}>
-          {snapshots[id]?.proposal?.state === "settled" ? "Open receipt" : "Open proposal"}</a>
-          {!sharedIds && <button type="button" className="button secondary" aria-label={`Remove exchange #${id} from this list`}
-            disabled={adding} onClick={() => update(id, false, `Exchange #${id} removed from this list.`)}>Remove</button>}</div>
-      </li>)}
+      {ids.map(id => {
+        const proposal = snapshot?.proposals.find(item => item.id === id);
+        return <li key={id}>
+          <div><h3>Exchange #{id}</h3><ExchangeStatus proposal={proposal} unavailable={unavailable} /></div>
+          <div className="recovery-status-actions"><a href={proposalHref(clinic.id, id, realm)}>
+            {proposal?.state === "settled" ? "Open receipt" : "Open proposal"}</a>
+            {!sharedIds && <button type="button" className="button secondary" aria-label={`Remove exchange #${id} from this list`}
+              disabled={adding} onClick={() => update(id, false, `Exchange #${id} removed from this list.`)}>Remove</button>}</div>
+        </li>;
+      })}
     </ul>}
     {!sharedIds && (ids.length < maxStatusProposals ? <details className="recovery-status-manual">
       <summary>Add an existing proposal link</summary>
@@ -160,6 +159,8 @@ export function RecoveryStatus(props: {
       <ShareLink key={ids.join(",")} value={recoveryStatusHref(clinic.id, realm, ids, location.origin)} label="Copy recovery status link" />
       {!sharedIds && <p className="caption">Copy a new link when the list of exchanges changes.</p>}
     </div>}
-    {(sharedIds || ids.length > 0) && <ConfirmedDeskRosters clinic={clinic} realm={realm} roster={roster} hasFreshRead={hasFreshRead} />}
+    {ids.length > 0 && (snapshot ? <ConfirmedDeskRosters clinic={clinic} realm={realm} roster={snapshot.roster}
+      height={snapshot.height} unavailable={unavailable} />
+      : <p className="caption" role="status">{unavailable ? "Both desk rosters could not refresh. Try refreshing the status." : "Checking both desk rosters at the same Onyx block…"}</p>)}
   </section>;
 }

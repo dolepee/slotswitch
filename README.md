@@ -5,7 +5,7 @@ SlotSwitch gives two independently operated mentor desks a shared roster. Each d
 ## Try it
 
 - Try the [interactive recovery example](https://slotswitch.dolepee.com/example). Change one team’s availability and compare the same inputs under a coordinator with permission to edit both calendars, two-team swaps alone, and consented swaps and rotations. The original controlled fixture matched eight requests with either the coordinator or swaps and rotations, and four with pairs alone.
-- Open the [public V4 four-team receipt](https://slotswitch.dolepee.com/v4/clinic/1/proposal/1). It links the committed approval sequence, an attempted settlement that Onyx refused, and the final settlement after the clinic opened. Team E’s appointment stayed in place.
+- Open [Clinic #10’s hosted Onyx receipt](https://slotswitch.dolepee.com/v4/clinic/10/proposal/1). Four teams used Adena to approve their exact moves after the clinic opened, with zero requests matched by pair swaps. One transaction reassigned their bookings and the other eight stayed unchanged. The receipt links the four transactions, shared recovery status, and both desk rosters.
 - Paste the clinic link from a desk to see its confirmed roster. If you only have a number, select the clinic version shown by the desk. For signing, use [Adena](https://adena.app/) on Onyx `onyx-1` and an account enrolled by a desk.
 - Follow **View on Gno** for the realm view. Its Actions tab exposes the contract methods directly.
 
@@ -29,7 +29,7 @@ The V4 planner finds disjoint exchanges of two to four teams across up to 12 eli
 
 The recovery workspace links availability, the plan, and approval tracking. Once a team opens an exact plan on Onyx, SlotSwitch tracks the confirmed proposal in that browser. The proposing team can copy the organizer handoff to another browser. The recipient opens it and selects **Track this exchange** to add the confirmed proposal to their workspace.
 
-Both desks can share a recovery status link that follows the selected proposals and shows their current rosters. It links to the receipt after settlement. The status and organizer handoff links carry only clinic and proposal numbers and the realm. Availability travels separately through the handoff file or reply link.
+Both desks can share a recovery status link that reads the selected proposals and both rosters at the same committed block. It links to the receipt after settlement. The status and organizer handoff links carry only clinic and proposal numbers and the realm. Availability travels separately through the handoff file or reply link.
 
 ## Transfer between clinics
 

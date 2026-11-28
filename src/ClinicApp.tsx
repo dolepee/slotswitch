@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { NETWORK, REALM, RECOVERY_REALM, TRANSFER_REALM, blockLink, deadlineTime, evaluate, hasBookingCalendars, localTime, parseReservation, readClinic, readProposal, readReceipt, readRecoverySchedule, readRoster, readTip, shortAddress } from "./chain.ts";
 import type { Clinic, Proposal, Receipt, Reservation } from "./chain.ts";
 import { clinicHref, clinicLabel, proposalHref, transferRoot } from "./routes.ts";
 import { ReceiptApprovals } from "./ReceiptApprovals.tsx";
-import { recoveryHandoffHref } from "./Recovery.status.ts";
+import { recoveryHandoffHref, recoveryStatusHref } from "./Recovery.status.ts";
 import { RecoveryTeamSummary } from "./RecoveryWorkspace.tsx";
 import { addressPattern, lastProposal, proposalStoragePrefix } from "./wallet.ts";
 import type { Wallet } from "./wallet.ts";
@@ -35,6 +35,8 @@ async function readPendingMembers(id: number, realm: string): Promise<PendingMem
 
 export function NewClinic({ wallet, realm = REALM }: { wallet: Wallet; realm?: string }) {
   const [message, setMessage] = useState("");
+  const [checkingTime, setCheckingTime] = useState(false);
+  const checkingTimeRef = useRef(false);
   const liveRecovery = realm === RECOVERY_REALM;
   const [realmCheck, setRealmCheck] = useState(realm === REALM ? "" : "Checking the clinic realm on Onyx.");
   useEffect(() => {
@@ -54,7 +56,7 @@ export function NewClinic({ wallet, realm = REALM }: { wallet: Wallet; realm?: s
   }, [realm]);
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (realmCheck) return;
+    if (realmCheck || !wallet.ready || checkingTimeRef.current) return;
     setMessage("");
     const values = new FormData(event.currentTarget);
     const address = String(values.get("desk")).trim();
@@ -69,16 +71,31 @@ export function NewClinic({ wallet, realm = REALM }: { wallet: Wallet; realm?: s
     const start = zoned(values.get("start"));
     const end = zoned(values.get("end"));
     const cutoff = zoned(values.get("cutoff"));
-    const now = Date.now() / 1000;
-    if (![start, end, cutoff].every(Number.isSafeInteger) || start <= now || cutoff <= now ||
-        cutoff > (liveRecovery ? end : start) || end - start < 900 || end - start > 86400) {
+    if (![start, end, cutoff].every(Number.isSafeInteger) || cutoff > (liveRecovery ? end : start) ||
+        end - start < 900 || end - start > 86400) {
       setMessage(liveRecovery ?
         "Choose a future clinic lasting between 15 minutes and one day, with a future cutoff at or before the end." :
         "Choose a future cutoff at or before the start and a clinic lasting between 15 minutes and one day.");
       return;
     }
-    const result = await wallet.send("Create", [address, start, end, cutoff], "Clinic draft");
-    if (result && !result.returnID) setMessage("Draft confirmed. Open its clinic number from the transaction result.");
+    checkingTimeRef.current = true;
+    setCheckingTime(true);
+    try {
+      const tip = await readTip().catch(() => undefined);
+      if (!tip) {
+        setMessage("Could not verify the current Onyx time. Keep your selections and choose Create draft to retry.");
+        return;
+      }
+      if (start <= tip.time || cutoff <= tip.time) {
+        setMessage("Choose a clinic start and cutoff after the current Onyx time.");
+        return;
+      }
+      const result = await wallet.send("Create", [address, start, end, cutoff], "Clinic draft");
+      if (result && !result.returnID) setMessage("Draft confirmed. Open its clinic number from the transaction result.");
+    } finally {
+      checkingTimeRef.current = false;
+      setCheckingTime(false);
+    }
   }
   return <section className="panel narrow">
     <p className="kicker">DESK SETUP</p>
@@ -86,6 +103,7 @@ export function NewClinic({ wallet, realm = REALM }: { wallet: Wallet; realm?: s
     <p className="muted">Invite the second desk and set the window for your appointments. Times are in WAT.</p>
     {wallet.creation?.kind === "clinic" ? <p className="muted">Open the confirmed clinic to enroll teams.</p> :
       <form className="form" onSubmit={create}>
+        <p className="caption">Desk A creates the draft and Desk B accepts it. Fund both wallets with test GNOT for fees and storage deposits. <a href="https://faucet.gno.land/" target="_blank" rel="noreferrer">Get test GNOT on Onyx</a>.</p>
         <label>Second desk’s Onyx address<input name="desk" required autoComplete="off" placeholder="g1…" aria-describedby={message ? "create-message" : undefined} /></label>
         <div className="form-row">
           <label>Clinic starts<input type="datetime-local" name="start" required /></label>
@@ -96,7 +114,9 @@ export function NewClinic({ wallet, realm = REALM }: { wallet: Wallet; realm?: s
         {message && <p id="create-message" role="status" className="form-message">{message}</p>}
         {realmCheck && <p role="status" className="muted">{realmCheck}</p>}
         <div className="button-row clinic-setup-connect">
-          <button className="button primary" disabled={!wallet.ready || Boolean(realmCheck)}>Create draft</button>
+          <button className="button primary" disabled={!wallet.ready || Boolean(realmCheck) || checkingTime}>
+            {checkingTime && !wallet.busy ? "Checking Onyx time…" : "Create draft"}
+          </button>
           {wallet.account?.chainId !== NETWORK && <button className="button secondary" type="button" onClick={wallet.connect} disabled={wallet.busy}>
             {wallet.account ? "Reconnect Adena on Onyx" : "Connect Adena to create"}
           </button>}
@@ -190,19 +210,20 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
       <button type="button" className="button secondary" onClick={() => setRetry(value => value + 1)}>Retry Onyx read</button>
     </div>}
     {proposal ? <div className="clinic-grid">
-      <ProposalPanel proposal={proposal} clinic={clinic} roster={roster} wallet={wallet} hasFreshRead={!error} readOnly={readOnly} realm={realm} />
-      <div>{receipt ? <>
+      {receipt && <div>
         <ReceiptPanel receipt={receipt} footer={realm === RECOVERY_REALM ? <>
           {receipt.time >= clinic.start && <p className="caption">Settled after the clinic opened. Every affected appointment was still ahead.</p>}
           <div className="button-row">
             <a className="button secondary" href={clinicHref(id, realm) + "?desk=a"}>Desk A roster</a>
             <a className="button secondary" href={clinicHref(id, realm) + "?desk=b"}>Desk B roster</a>
+            <a className="button secondary" href={recoveryStatusHref(id, realm, [receipt.proposal], location.origin)}>Shared recovery status</a>
           </div>
           <a href={blockLink(receipt.height)}>Onyx block {receipt.height.toLocaleString()} ↗</a>
         </> : undefined} />
         <ReceiptApprovals realm={realm} proposal={proposal} receipt={receipt} />
-      </> : !readOnly && <Booking booking={myBooking} wallet={wallet} clinic={clinic}
-        showConnect={proposal.state !== "open"} />}</div>
+      </div>}
+      <ProposalPanel proposal={proposal} clinic={clinic} roster={roster} wallet={wallet} hasFreshRead={!error} readOnly={readOnly} realm={realm} />
+      {!receipt && !readOnly && <Booking booking={myBooking} wallet={wallet} clinic={clinic} showConnect={proposal.state !== "open"} />}
     </div> : <div className={`clinic-grid${teamFirst ? " clinic-team-view" : ""}`}>
       {teamFirst && teamActions}
       <div className="clinic-roster-column">

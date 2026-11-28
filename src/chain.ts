@@ -218,9 +218,10 @@ async function rpc<T>(method: RpcReadMethod, params: Record<string, string | num
 }
 
 type QueryResponse = { response: { ResponseBase: { Data?: string; Error?: { "@type"?: string }; Log?: string } } };
-export async function evaluate(expression: string, realm = REALM) {
+export async function evaluate(expression: string, realm = REALM, height?: number) {
   const data = "0x" + asHex(new TextEncoder().encode(`${realm}.${expression}`));
-  const { response } = await rpc<QueryResponse>("abci_query", { path: '"vm/qeval_json"', data });
+  const params = { path: '"vm/qeval_json"', data, ...(height === undefined ? {} : { height }) };
+  const { response } = await rpc<QueryResponse>("abci_query", params);
   const reply = response.ResponseBase;
   if (reply.Error?.["@type"] === "/vm.InvalidPkgPathError") throw new ChainError("The Onyx realm is awaiting activation.");
   if (reply.Error || !reply.Data) {
@@ -232,7 +233,8 @@ export async function evaluate(expression: string, realm = REALM) {
 }
 
 export const readClinic = async (id: number, realm = REALM) => parseClinic(await evaluate(`Clinic(${id})`, realm));
-export const readRoster = async (id: number, realm = REALM) => list(await evaluate(`Roster(${id})`, realm)).map(parseReservation);
+export const readRoster = async (id: number, realm = REALM, height?: number) =>
+  list(await evaluate(`Roster(${id})`, realm, height)).map(parseReservation);
 export async function readRecoverySchedule(id: number, realm = RECOVERY_REALM): Promise<RecoverySchedule> {
   const [clinicValue, rosterValue, timeValue, conflictsValue] = array(await evaluate(`RecoverySchedule(${id})`, realm));
   const clinic = parseClinic(clinicValue);
@@ -254,7 +256,8 @@ export async function readRecoverySchedule(id: number, realm = RECOVERY_REALM): 
   });
   return { clinic, roster, chainTime, conflicts };
 }
-export const readProposal = async (clinic: number, id: number, realm = REALM) => parseProposal(await evaluate(`Proposal(${clinic},${id})`, realm));
+export const readProposal = async (clinic: number, id: number, realm = REALM, height?: number) =>
+  parseProposal(await evaluate(`Proposal(${clinic},${id})`, realm, height));
 export const readReceipt = async (clinic: number, id: number, realm = REALM) => parseReceipt(await evaluate(`Receipt(${clinic},${id})`, realm));
 
 export interface Tip { height: number; time: number }

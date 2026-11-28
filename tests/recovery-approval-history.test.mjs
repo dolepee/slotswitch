@@ -45,3 +45,24 @@ test("an incomplete or reordered proof leaves the receipt without the supplement
   reordered.duringClinic.middleApprovals.reverse();
   assert.equal(recoveryApprovalHistory(reordered, RECOVERY_REALM, proposal, receipt), undefined);
 });
+
+test("links the hosted four-team run to its four approvals and exact settlement", () => {
+  const hosted = JSON.parse(readFileSync(new URL("../public/hosted-recovery-proof.json", import.meta.url), "utf8"));
+  const evidence = hosted.duringClinic;
+  const receipt = {
+    clinic: 10, proposal: 1, height: 1484011, time: 1795899604,
+    before: evidence.before, after: evidence.after,
+  };
+  const proposal = {
+    clinic: 10, id: 1, state: "settled",
+    moves: receipt.before.map((gives, index) => ({
+      holder: gives.holder, gives, receives: receipt.after[(index + 1) % receipt.after.length], approved: true,
+    })),
+  };
+  const history = recoveryApprovalHistory(hosted, RECOVERY_REALM, proposal, receipt);
+  assert.deepEqual(history.map(event => [event.actor, event.height]), [
+    ["Team 1", 1483986], ["Team 2", 1483997], ["Team 3", 1484006], ["Team 4", 1484011],
+  ]);
+  assert.equal(history.at(-1).hash, "7339DC0A435B2C81186E97D26EDA9AED41BDE37972B9C9A4B0F0C587F732DCBB");
+  assert.equal(recoveryApprovalHistory(hosted, RECOVERY_REALM, { ...proposal, clinic: 1 }, receipt), undefined);
+});
