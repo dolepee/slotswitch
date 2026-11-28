@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { NETWORK, REALM, RECOVERY_REALM, RELEASE_REALM, TRANSFER_REALM, blockLink, realmForVersion, shortAddress, txLink } from "./chain.ts";
+import { NETWORK, REALM, RECOVERY_REALM, RELEASE_REALM, TRANSFER_REALM, blockLink, hasTransactionIntent, realmForVersion, shortAddress, txLink } from "./chain.ts";
 import type { RealmVersion } from "./chain.ts";
 import { ClinicPage, NewClinic } from "./ClinicApp.tsx";
 import { ExchangeMap } from "./ExchangeMap.tsx";
@@ -91,9 +91,9 @@ function WalletStatus({ wallet, creationLink }: { wallet: Wallet; creationLink?:
       {creation.kind === "clinic" ? `Open clinic #${creation.id}` :
         creation.kind === "transfer" ? `Review transfer #${creation.id}` : `Review and share proposal #${creation.id}`}
     </a>}
-    {pending && (hash || pending.calls) && <button className="button secondary" type="button" disabled={wallet.busy}
-      onClick={wallet.refreshPending}>{hash ? "Check confirmation" : "Find batch on Onyx"}</button>}
-    {pending && !pending.hash && !wallet.busy && <form className="wallet-reconcile" onSubmit={event => {
+    {pending && (hash || hasTransactionIntent(pending)) && <button className="button secondary" type="button" disabled={wallet.busy}
+      onClick={wallet.refreshPending}>{hash ? "Check confirmation" : pending.calls ? "Find batch on Onyx" : "Find transaction on Onyx"}</button>}
+    {pending && !pending.hash && hasTransactionIntent(pending) && !wallet.busy && <form className="wallet-reconcile" onSubmit={event => {
       event.preventDefault();
       void wallet.reconcilePending(hashInput.trim());
     }}>

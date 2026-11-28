@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { RECOVERY_REALM, REALM } from "../src/chain.ts";
-import { proposalIdFromLink, readStatusLink, recoveryStatusHref, statusProposalIds } from "../src/Recovery.status.ts";
+import { proposalIdFromLink, readStatusLink, recoveryHandoffHref, recoveryStatusHref, statusProposalIds } from "../src/Recovery.status.ts";
 
 const origin = "https://slotswitch.dolepee.com";
 
@@ -26,6 +26,18 @@ test("proposal links must resolve to the selected V4 clinic and a safe identifie
     "https://elsewhere.example/v4/clinic/42/proposal/8", "https://user@slotswitch.dolepee.com/v4/clinic/42/proposal/8"] ) {
     assert.equal(proposalIdFromLink(url, 42, RECOVERY_REALM, origin), undefined, url);
   }
+});
+
+test("the organizer handoff opens the same clinic and shares only one confirmed proposal ID", () => {
+  const url = new URL(recoveryHandoffHref(42, RECOVERY_REALM, 15, origin));
+  assert.equal(url.pathname, "/v4/clinic/42/recovery");
+  assert.equal(url.search, "");
+  const fields = new URLSearchParams(url.hash.slice(1));
+  assert.deepEqual([...fields.keys()], ["track"]);
+  const handoff = JSON.parse(fields.get("track"));
+  assert.deepEqual(handoff, { version: 1, clinicId: 42, realm: RECOVERY_REALM, payload: [15] });
+  assert.deepEqual(readStatusLink(handoff, 42, RECOVERY_REALM), [15]);
+  assert.equal(readStatusLink(handoff, 43, RECOVERY_REALM), undefined);
 });
 
 test("shared proposal lists stay bounded and reject duplicates or malformed ids", () => {

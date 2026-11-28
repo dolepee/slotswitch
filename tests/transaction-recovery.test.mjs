@@ -212,3 +212,32 @@ test("recovers the exact committed setup batch without an Adena callback or hash
   const recovered = await findResult({ ...intent, ...beforeMatch.progress });
   assert.deepEqual(recovered.result?.ref, { height: 108, hash: hashOf(signed) });
 });
+
+test("recovers a single V4 settlement after the Adena callback disappears", async t => {
+  const intent = { start: 100, account, method: "ApproveAndSettle", args: ["7", "9"], realm: RECOVERY_REALM,
+    action: "Final approval and settlement" };
+  const altered = signedCall(account, RECOVERY_REALM, intent.method, ["7", "10"]);
+  const wrongSigner = signedCall("g1" + "y".repeat(38), RECOVERY_REALM, intent.method, intent.args);
+  const signed = signedCall(account, RECOVERY_REALM, intent.method, intent.args, [field(26, "1000000ugnot")]);
+  const reads = [];
+  mockRPC(t, (method, params) => {
+    reads.push(method);
+    if (method === "status") return { result: chainTip(101) };
+    if (method === "tx") {
+      assert.equal(params.get("hash"), "0x" + hashOf(altered));
+      return { result: { height: "100", tx: altered.toString("base64"), tx_result: delivered } };
+    }
+    const height = Number(params.get("height"));
+    if (method === "block_results") {
+      assert.equal(height, 101);
+      return { result: { results: { deliver_tx: [delivered] } } };
+    }
+    const txs = height === 100 ? [altered, wrongSigner] : [signed];
+    return { result: { block: { header: { height, chain_id: NETWORK }, data: { txs: txs.map(raw => raw.toString("base64")) } } } };
+  });
+
+  const recovered = await findResult(intent);
+  assert.deepEqual(recovered.result?.ref, { height: 101, hash: hashOf(signed) });
+  assert.deepEqual(reads, ["status", "block", "block", "block_results"]);
+  assert.equal((await findResult({ ...intent, hash: hashOf(altered) })).mismatch, true);
+});

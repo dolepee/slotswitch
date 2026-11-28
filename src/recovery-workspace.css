@@ -1,0 +1,77 @@
+.recovery-overview {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--paper);
+}
+
+.recovery-overview-next {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px 24px;
+  padding: clamp(16px, 2.4vw, 26px);
+}
+
+.recovery-overview-next h2 { font-size: 1.35rem; }
+.recovery-overview-next p { color: var(--subtle); font-size: .9rem; line-height: 1.45; margin-top: 5px; }
+
+.recovery-overview-stages {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.recovery-overview-stages li + li { border-inline-start: 1px solid var(--line); }
+
+.recovery-overview-stages button,
+.recovery-overview-stages li > div {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  padding: 10px clamp(12px, 2.4vw, 26px);
+  border: 0;
+  background: transparent;
+  text-align: start;
+  color: var(--subtle);
+}
+
+.recovery-overview-stages button { color: var(--primary); }
+.recovery-overview-stages button:hover { background: var(--soft); }
+.recovery-overview-stages button:focus-visible { outline-offset: -4px; }
+.recovery-overview-stages li:first-child > * { border-bottom-left-radius: 12px; }
+.recovery-overview-stages li:last-child > * { border-bottom-right-radius: 12px; }
+.recovery-overview-stages span { font-size: .87rem; font-weight: 700; }
+.recovery-overview-stages small { font-size: .81rem; color: var(--subtle); }
+
+#recovery-availability, #recovery-plan, #recovery-status { scroll-margin-block-start: 20px; }
+
+.recovery-team-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  color: var(--ink);
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 14px 0;
+}
+
+.recovery-team-summary:has(> :only-child) { grid-template-columns: 1fr; }
+.recovery-team-summary > :nth-child(3) { grid-column: 1 / -1; }
+.recovery-team-summary dt { color: var(--subtle); font-size: .79rem; font-weight: 650; }
+.recovery-team-summary dd { margin: 3px 0 0; font-size: .91rem; font-variant-numeric: tabular-nums; line-height: 1.35; }
+
+@media (max-width: 480px) {
+  .recovery-overview-stages { grid-template-columns: 1fr; }
+  .recovery-overview-stages li + li { border-inline-start: 0; border-top: 1px solid var(--line); }
+  .recovery-overview-stages button, .recovery-overview-stages li > div { grid-template-columns: 84px 1fr; align-items: baseline; }
+  .recovery-overview-stages li:first-child > * { border-bottom-left-radius: 0; }
+  .recovery-overview-stages li:last-child > * { border-bottom-left-radius: 12px; }
+  .recovery-team-summary { grid-template-columns: 1fr; gap: 10px; }
+}

@@ -17,10 +17,32 @@ export function readStatusLink(value: unknown, clinicId: number, realm: string) 
   return ids?.length ? ids : undefined;
 }
 
-export function recoveryStatusHref(clinicId: number, realm: string, ids: number[], origin: string) {
+function recoveryTrackingHref(clinicId: number, realm: string, ids: number[], origin: string, key: "status" | "track") {
   const url = new URL(clinicHref(clinicId, realm) + "/recovery", origin);
-  url.hash = new URLSearchParams({ status: JSON.stringify({ version: 1, clinicId, realm, payload: ids }) }).toString();
+  url.hash = new URLSearchParams({ [key]: JSON.stringify({ version: 1, clinicId, realm, payload: ids }) }).toString();
   return url.href;
+}
+
+export function recoveryStatusHref(clinicId: number, realm: string, ids: number[], origin: string) {
+  return recoveryTrackingHref(clinicId, realm, ids, origin, "status");
+}
+
+export function recoveryHandoffHref(clinicId: number, realm: string, id: number, origin: string) {
+  return recoveryTrackingHref(clinicId, realm, [id], origin, "track");
+}
+
+export function recoveryTrackingKey(clinicId: number, realm: string) {
+  return `slotswitch-recovery-status:${realm}:${clinicId}`;
+}
+
+export function readTrackedExchanges(key: string, fallback: number[] = []): number[] {
+  try { return statusProposalIds(JSON.parse(localStorage.getItem(key) ?? "null")) ?? []; }
+  catch { return fallback; }
+}
+
+export function saveTrackedExchanges(key: string, ids: number[]): boolean {
+  try { localStorage.setItem(key, JSON.stringify(ids)); return true; }
+  catch { return false; }
 }
 
 export function proposalIdFromLink(value: string, clinicId: number, realm: string, origin: string) {

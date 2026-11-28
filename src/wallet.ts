@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { ChainError, NETWORK, REALM, RECOVERY_REALM, RPC, findResult, isSlotSwitchRealm, normalHash, readRecoverySchedule, readTip, versionForRealm } from "./chain.ts";
+import { ChainError, NETWORK, REALM, RECOVERY_REALM, RPC, findResult, hasTransactionIntent, isSlotSwitchRealm, normalHash, readRecoverySchedule, readTip, versionForRealm } from "./chain.ts";
 import type { IntendedCall, PendingTx, TxRef } from "./chain.ts";
 
 type Account = { address: string; chainId: string };
@@ -121,17 +121,28 @@ type PendingState = "checking" | "unconfirmed" | "unknown";
 interface Message { text: string; stage: MessageStage; ref?: TxRef; error?: boolean; installAdena?: boolean }
 type Confirmed = { ref: TxRef; returnID?: number };
 
-function refusedByWallet(reply: Pick<WalletReply<unknown>, "type" | "message">) {
-  if (reply.type) return ["SIGN_REJECTED", "TRANSACTION_REJECTED", "USER_REJECTED"].includes(reply.type);
-  return /^user rejected (?:the )?transaction\.?$/i.test(reply.message?.trim() ?? "");
+function refusedByWallet(type: string | undefined) {
+  // Adena also reports TRANSACTION_REJECTED if its popup closes after
+  // broadcasting but before the result reaches this tab.
+  return type === "SIGN_REJECTED" || type === "USER_REJECTED";
 }
 
 function refusedBeforeSigning(type: string | undefined) {
   return type !== undefined && ["INVALID_FORMAT", "UNESTABLISHED", "INVALID_NETWORK", "UNSUPPORTED_CHAIN"].includes(type);
 }
 
-const unknownSubmission = "Adena did not provide a transaction hash. Check its activity for this request and verify the hash here before trying again.";
-const unknownBatch = "Adena did not provide a transaction hash. Check whether the batch committed before trying again.";
+const unknownSubmission = "Adena did not return a confirmation. Find this request on Onyx or verify its hash from Adena activity.";
+
+async function waitForSubmission<T>(reply: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([reply, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(unknownSubmission)), 120_000);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
   const [account, setAccount] = useState<Account>();
@@ -201,7 +212,7 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
 
   async function resolve(initial: PendingTx, retries: number): Promise<Confirmed | undefined> {
     let tx = initial;
-    if (!tx.hash && !tx.candidate && !tx.calls) {
+    if (!tx.hash && !tx.candidate && !hasTransactionIntent(tx)) {
       setMessage({ text: unknownSubmission, stage: "unknown" });
       return;
     }
@@ -246,7 +257,7 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
       if (attempt < retries - 1) await new Promise(resolve => setTimeout(resolve, 2200));
     }
     setMessage({ text: unavailable ? "Onyx did not return enough information to confirm this request. Check again when it responds." :
-      "No matching confirmation found yet. Check again before trying the action.",
+      "No matching confirmation found yet. Check Onyx again or verify the hash from Adena activity.",
       stage: tx.hash ? "unconfirmed" : "unknown" });
   }
 
@@ -260,7 +271,7 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
 
   async function reconcilePending(value: string) {
     const tx = currentPending.current;
-    if (!tx || tx.hash || !tx.realm || (!tx.calls && (!tx.method || !tx.args)) || !begin()) return;
+    if (!tx || tx.hash || !hasTransactionIntent(tx) || !begin()) return;
     try {
       let candidate: string;
       try { candidate = normalHash(value.trim()); }
@@ -342,20 +353,21 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
       // treating any request as a confirmed submission until Onyx proves it.
       savePending(intent);
       setMessage({ text: `Review ${action.toLowerCase()} in Adena. Close its result screen after submitting.`, stage: "review" });
-      const reply = await provider.DoContract({
+      const reply = await waitForSubmission(provider.DoContract({
         messages: calls.map(({ method, args }) => ({ type: "/vm.m_call",
           value: { caller: active.address, send: "", pkg_path: realm, func: method, args } })),
         networkInfo: { chainId: NETWORK, rpcUrl: RPC },
-      });
+      }));
       if (!reply.data?.hash) {
-        if (reply.status !== "success" && refusedByWallet(reply) && (!batch || reply.type !== "TRANSACTION_REJECTED")) {
+        if (reply.status !== "success" && refusedByWallet(reply.type)) {
           savePending(null);
           setMessage({ text: "Adena declined the request. You can try again.", stage: "refused", error: true });
         } else if (reply.status !== "success" && refusedBeforeSigning(reply.type)) {
           savePending(null);
           setMessage({ text: reply.message || "Adena could not prepare the request.", stage: "error", error: true });
         } else {
-          setMessage({ text: batch ? unknownBatch : unknownSubmission, stage: "unknown" });
+          setMessage({ text: "Checking Onyx for the exact request Adena did not confirm.", stage: "checking" });
+          return await resolve(intent, 2);
         }
         return;
       }
@@ -367,8 +379,12 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
       return await resolve(tx, 6);
     } catch (error) {
       const pendingTx = currentPending.current;
+      if (pendingTx && !pendingTx.hash && hasTransactionIntent(pendingTx)) {
+        setMessage({ text: "Checking Onyx for the exact request Adena did not confirm.", stage: "checking" });
+        return await resolve(pendingTx, 2);
+      }
       setMessage(pendingTx?.hash ? { text: "Onyx could not confirm this transaction yet. Try checking again.", stage: "unconfirmed" } :
-        pendingTx ? { text: pendingTx.calls ? unknownBatch : unknownSubmission, stage: "unknown" } :
+        pendingTx ? { text: unknownSubmission, stage: "unknown" } :
           { text: error instanceof Error ? error.message : "The wallet could not prepare the transaction.", stage: "error", error: true });
       return undefined;
     } finally {

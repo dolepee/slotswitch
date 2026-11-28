@@ -1,5 +1,7 @@
 export const NETWORK = "onyx-1";
-export const RPC = import.meta.env?.VITE_ONYX_RPC || "https://rpc.onyx.testnets.gno.land";
+const ONYX_RPC = "https://rpc.onyx.testnets.gno.land";
+const ONYX_READ_ALTERNATE = "https://rpc.latest.testnets.gno.land";
+export const RPC = import.meta.env?.VITE_ONYX_RPC || ONYX_RPC;
 export const REALM = "gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotswitch";
 export const TRANSFER_REALM = `${REALM}/v2`;
 export const RELEASE_REALM = `${REALM}/v3`;
@@ -148,15 +150,64 @@ export function normalHash(hash: string) {
 
 export class ChainError extends Error {}
 
-export async function rpc<T>(method: string, params: Record<string, string | number> = {}): Promise<T> {
-  const query = new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]));
-  const response = await fetch(`${RPC}/${method}${query.size ? `?${query}` : ""}`, {
-    signal: AbortSignal.timeout(12000),
-  });
+class TransientReadError extends ChainError {}
+type RpcReadMethod = "abci_query" | "status" | "tx" | "block" | "block_results";
+type RpcStatus = {
+  sync_info: { latest_block_height: string; latest_block_time: string; catching_up?: boolean };
+  node_info: { network: string };
+};
+const RETRYABLE_READ_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+let observedHeight = 0;
+
+async function requestRead<T>(url: string, signal: AbortSignal): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, { signal, cache: "no-store" });
+  } catch {
+    throw new TransientReadError(signal.aborted ? "Onyx did not respond in time." : "Onyx could not be reached.");
+  }
+  if (RETRYABLE_READ_STATUS.has(response.status)) {
+    throw new TransientReadError(`Onyx RPC returned HTTP ${response.status}.`);
+  }
   if (!response.ok) throw new ChainError(`Onyx RPC returned HTTP ${response.status}.`);
-  const reply = await response.json();
+  const reply = await response.json().catch((error: unknown) => {
+    if (signal.aborted || error instanceof TypeError) {
+      throw new TransientReadError("Onyx interrupted the response.");
+    }
+    throw error;
+  });
   if (reply.error || !reply.result) throw new ChainError(reply.error?.message || "Onyx returned an empty response.");
   return reply.result;
+}
+
+async function rpc<T>(method: RpcReadMethod, params: Record<string, string | number> = {}): Promise<T> {
+  const query = new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]));
+  const path = `/${method}${query.size ? `?${query}` : ""}`;
+  try {
+    return await requestRead<T>(RPC + path, AbortSignal.timeout(6000));
+  } catch (error) {
+    if (!(error instanceof TransientReadError)) throw error;
+  }
+
+  await new Promise(resolve => setTimeout(resolve, 300));
+  try {
+    return await requestRead<T>(RPC + path, AbortSignal.timeout(RPC === ONYX_RPC ? 2500 : 5500));
+  } catch (error) {
+    if (!(error instanceof TransientReadError) || RPC !== ONYX_RPC) throw error;
+    // The official latest alias can move to another testnet. Keep native
+    // signing on RPC and use the alias for reads only after checking its tip.
+    const signal = AbortSignal.timeout(3000);
+    let status: RpcStatus;
+    try {
+      status = await requestRead<RpcStatus>(ONYX_READ_ALTERNATE + "/status", signal);
+      const tip = parseTip(status);
+      const age = Math.floor(Date.now() / 1000) - tip.time;
+      if (status.sync_info.catching_up !== false || tip.height < observedHeight || age > 90 || age < -30) throw error;
+    } catch {
+      throw error;
+    }
+    return method === "status" ? status as T : requestRead<T>(ONYX_READ_ALTERNATE + path, signal);
+  }
 }
 
 type QueryResponse = { response: { ResponseBase: { Data?: string; Error?: { "@type"?: string }; Log?: string } } };
@@ -200,18 +251,21 @@ export const readProposal = async (clinic: number, id: number, realm = REALM) =>
 export const readReceipt = async (clinic: number, id: number, realm = REALM) => parseReceipt(await evaluate(`Receipt(${clinic},${id})`, realm));
 
 export interface Tip { height: number; time: number }
-export async function readTip(): Promise<Tip> {
-  const { sync_info, node_info } = await rpc<{
-    sync_info: { latest_block_height: string; latest_block_time: string };
-    node_info: { network: string };
-  }>("status");
+function parseTip({ sync_info, node_info }: RpcStatus): Tip {
   if (node_info.network !== NETWORK) throw new ChainError("The selected RPC is on another network.");
+  if (sync_info.catching_up) throw new ChainError("The Onyx node is catching up.");
   const height = Number(sync_info.latest_block_height);
   const time = Math.floor(Date.parse(sync_info.latest_block_time) / 1000);
   if (!Number.isSafeInteger(height) || height < 0 || !Number.isSafeInteger(time)) {
     throw new ChainError("Onyx did not return a valid chain tip.");
   }
   return { height, time };
+}
+
+export async function readTip(): Promise<Tip> {
+  const tip = parseTip(await rpc<RpcStatus>("status"));
+  observedHeight = Math.max(observedHeight, tip.height);
+  return tip;
 }
 
 export interface TxRef { height: number; hash: string }
@@ -233,6 +287,11 @@ export interface PendingTx {
   calls?: IntendedCall[];
   creation?: "clinic" | "proposal" | "transfer";
 }
+
+export function hasTransactionIntent(pending: PendingTx) {
+  return Boolean(pending.realm && (pending.calls?.length || (pending.method && pending.args)));
+}
+
 export const blockLink = (height: number) => `${RPC}/block?height=${height}`;
 export const resultLink = (height: number) => `${RPC}/block_results?height=${height}`;
 export const txLink = (hash: string) => `${RPC}/tx?hash=0x${normalHash(hash)}`;
@@ -342,10 +401,11 @@ export async function findResult(pending: PendingTx): Promise<Search> {
     hintChecked: pending.hintChecked, nextHeight: pending.nextHeight, locatedHeight: pending.locatedHeight,
   };
   const hash = pending.hash ?? pending.candidate ?? "";
-  if (!hash && !pending.calls) return { progress };
+  const hasIntent = hasTransactionIntent(pending);
+  if (!hash && !hasIntent) return { progress };
 
   function useResult(height: number, bytes: Uint8Array, delivery: Delivery, foundHash = hash): Search {
-    if ((!pending.hash || pending.calls) && !matchesIntent(bytes, pending, height)) return { progress, mismatch: true };
+    if ((!pending.hash || hasIntent) && !matchesIntent(bytes, pending, height)) return { progress, mismatch: true };
     return { progress, result: interpret({ height, hash: foundHash }, delivery) };
   }
 

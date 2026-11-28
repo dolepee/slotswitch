@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { decodeResponse, normalHash, parseClinic, parseProposal, parseReceipt, parseReservation } from "../src/chain.ts";
+import { decodeResponse, evaluate, normalHash, parseClinic, parseProposal, parseReceipt, parseReservation, readTip } from "../src/chain.ts";
 
 const reads = JSON.parse(readFileSync(new URL("./fixtures/gnodev-reads.json", import.meta.url), "utf8"));
 const read = (query) => decodeResponse(reads[query]);
@@ -54,4 +54,58 @@ test("normalizes the Adena base64 hash for committed Onyx lookup", () => {
   assert.equal(normalHash("/IYWEIVVBP3lTOfgGI+rs13+E+8PrRw0mWZFa/4OvzA="), hash);
   assert.equal(normalHash("0x" + hash.toLowerCase()), hash);
   assert.throws(() => normalHash("AA=="), /invalid transaction hash/);
+});
+
+test("recovers an Onyx read after a single gateway failure", async t => {
+  const blockTime = "2026-11-28T20:30:00Z";
+  let calls = 0;
+  const fetch = t.mock.method(globalThis, "fetch", async () => ++calls === 1
+    ? new Response(null, { status: 503 })
+    : Response.json({ result: {
+      node_info: { network: "onyx-1" },
+      sync_info: { latest_block_height: "1482000", latest_block_time: blockTime },
+    } }));
+
+  assert.deepEqual(await readTip(), { height: 1482000, time: Date.parse(blockTime) / 1000 });
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.calls[0].arguments[0], fetch.mock.calls[1].arguments[0]);
+});
+
+test("does not retry a rejected query and bounds retries during an outage", async t => {
+  const refused = t.mock.method(globalThis, "fetch", async () => Response.json({ error: { message: "Invalid query." } }));
+  await assert.rejects(readTip(), /Invalid query/);
+  assert.equal(refused.mock.callCount(), 1);
+  refused.mock.restore();
+
+  const unavailable = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 503 }));
+  await assert.rejects(readTip(), /HTTP 503/);
+  assert.equal(unavailable.mock.callCount(), 3);
+});
+
+test("uses the official read alternate only on a current synced Onyx tip", async t => {
+  let network = "onyx-1";
+  let time = new Date().toISOString();
+  const host = "rpc.latest.testnets.gno.land";
+  const fetch = t.mock.method(globalThis, "fetch", async input => {
+    const url = new URL(input);
+    if (url.host !== host) return new Response(null, { status: 503 });
+    if (url.pathname === "/status") return Response.json({ result: {
+      node_info: { network },
+      sync_info: { latest_block_height: "1900000", latest_block_time: time, catching_up: false },
+    } });
+    return Response.json({ result: { response: { ResponseBase: {
+      Data: Buffer.from(JSON.stringify(reads["Clinic(1)"])).toString("base64"),
+    } } } });
+  });
+  assert.equal(parseClinic(await evaluate("Clinic(1)")).id, 1);
+  assert.deepEqual(fetch.mock.calls.map(call => new URL(call.arguments[0]).pathname), ["/abci_query", "/abci_query", "/status", "/abci_query"]);
+
+  network = "new-testnet-1";
+  await assert.rejects(evaluate("Clinic(1)"), /HTTP 503/);
+  assert.equal(fetch.mock.callCount(), 7);
+
+  network = "onyx-1";
+  time = "2020-01-01T00:00:00Z";
+  await assert.rejects(evaluate("Clinic(1)"), /HTTP 503/);
+  assert.equal(fetch.mock.callCount(), 10);
 });

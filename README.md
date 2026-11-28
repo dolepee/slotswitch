@@ -27,7 +27,9 @@ Open **Recover schedule** from a confirmed clinic. Record which appointments eac
 
 The V4 planner finds disjoint exchanges of two to four teams across up to 12 eligible bookings. It checks the proposed times against confirmed SlotSwitch bookings on the same realm, maximizes requests matched, and moves as few flexible teams as possible. It labels a calendar-read outage and pauses calculated results and sharing until checks return. The example preserves the original two- and three-team comparison. Review and settle each exchange separately.
 
-Both desks can share a recovery status link that follows the selected Onyx proposals and shows the current desk rosters. The link carries the clinic and proposal numbers. Availability travels separately through the handoff file or reply link.
+The recovery workspace links availability, the plan, and approval tracking. Once a team opens an exact plan on Onyx, SlotSwitch tracks the confirmed proposal in that browser. The proposing team can copy the organizer handoff to another browser. The recipient opens it and selects **Track this exchange** to add the confirmed proposal to their workspace.
+
+Both desks can share a recovery status link that follows the selected proposals and shows their current rosters. It links to the receipt after settlement. The status and organizer handoff links carry only clinic and proposal numbers and the realm. Availability travels separately through the handoff file or reply link.
 
 ## Transfer between clinics
 
@@ -40,7 +42,7 @@ V3 checks for overlapping 15-minute appointments across clinics for each issuing
 
 ## Source and local development
 
-The React and TypeScript frontend uses the injected Adena provider to sign and Onyx RPC to read confirmed state. Pending requests survive a reload of the same tab. If the wallet response is interrupted, the recovery form checks a hash from Adena against the exact signed call or ordered batch. The project’s realms are in `realm/`, `realm-v2/`, `realm-v3/`, and `realm-v4/`.
+The React and TypeScript frontend uses the injected Adena provider to sign and Onyx RPC to read confirmed state. Pending requests survive a reload of the same tab. If Adena’s response is interrupted, SlotSwitch checks committed blocks for the exact call or ordered batch. It can also verify a hash from Adena activity. The project’s realms are in `realm/`, `realm-v2/`, `realm-v3/`, and `realm-v4/`.
 
 ```sh
 npm ci

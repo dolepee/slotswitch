@@ -4,6 +4,8 @@ import { NETWORK, REALM, RECOVERY_REALM, TRANSFER_REALM, blockLink, deadlineTime
 import type { Clinic, Proposal, Receipt, Reservation } from "./chain.ts";
 import { clinicHref, clinicLabel, proposalHref, transferRoot } from "./routes.ts";
 import { ReceiptApprovals } from "./ReceiptApprovals.tsx";
+import { recoveryHandoffHref } from "./Recovery.status.ts";
+import { RecoveryTeamSummary } from "./RecoveryWorkspace.tsx";
 import { addressPattern, lastProposal, proposalStoragePrefix } from "./wallet.ts";
 import type { Wallet } from "./wallet.ts";
 import { BulkSetup } from "./BulkSetup.tsx";
@@ -109,31 +111,31 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
   const [data, setData] = useState<ClinicData>();
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     let alive = true;
-    let sequence = 0;
+    let poll: number;
     async function read() {
-      const request = ++sequence;
       try {
         const [clinic, roster, proposal, tip, pendingMembers] = await Promise.all([
           readClinic(id, realm), readRoster(id, realm), proposalId ? readProposal(id, proposalId, realm) : undefined, readTip(),
           hasBookingCalendars(realm) && !proposalId ? readPendingMembers(id, realm) : [],
         ]);
         const receipt = proposal?.state === "settled" ? await readReceipt(id, proposal.id, realm) : undefined;
-        if (alive && sequence === request) { setData({ clinic, roster, chainTime: tip.time, proposal, receipt, pendingMembers }); setError(""); }
+        if (alive) { setData({ clinic, roster, chainTime: tip.time, proposal, receipt, pendingMembers }); setError(""); }
       } catch (reason) {
-        if (alive && sequence === request) setError(reason instanceof Error ? reason.message : "Onyx could not load this clinic.");
+        if (alive) setError(reason instanceof Error ? reason.message : "Onyx could not load this clinic.");
       }
+      if (alive) poll = window.setTimeout(read, 15000);
     }
     void read();
-    const poll = window.setInterval(read, 15000);
-    return () => { alive = false; window.clearInterval(poll); };
-  }, [id, proposalId, refresh, realm]);
+    return () => { alive = false; window.clearTimeout(poll); };
+  }, [id, proposalId, refresh, realm, retry]);
 
   if (!data) return <section className="panel narrow" aria-live="polite">
     <h1>{error ? "Clinic unavailable" : "Opening clinic"}</h1>
     <p className="muted">{error || "Reading the confirmed roster on Onyx."}</p>
-    {error && <a className="button secondary" href="/example">Try the recovery example →</a>}
+    {error && <button type="button" className="button secondary" onClick={() => setRetry(value => value + 1)}>Retry Onyx read</button>}
   </section>;
   const { clinic, roster, chainTime, proposal, receipt, pendingMembers } = data;
   const deskFilter = new URLSearchParams(location.search).get("desk");
@@ -174,15 +176,19 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
         {proposal.state === "stale" || proposal.state === "expired" ? "View current roster" : "Back to roster"}
       </a>
         : <div className="button-row clinic-page-actions">
-          {clinic.accepted && (readOnly || !exchangeClosed) && realm !== TRANSFER_REALM &&
-            <a className="button primary" href={clinicHref(id, realm) + "/recovery"}>{readOnly ? "View recovery record" : "Recover schedule"}</a>}
+          {clinic.accepted && (readOnly || realm === RECOVERY_REALM || !exchangeClosed) && realm !== TRANSFER_REALM &&
+            <a className="button primary" href={clinicHref(id, realm) + "/recovery"}>
+              {readOnly ? "View recovery record" : exchangeClosed ? "Recovery workspace" : "Recover schedule"}</a>}
           {clinic.accepted && !exchangeClosed && !readOnly && realm !== REALM &&
             <a className={hasBookingCalendars(realm) ? "button secondary" : "button primary"}
               href={`${transferRoot(realm)}?clinic=${id}`}>Transfer between clinics</a>}
           <a className="button secondary" href={`https://onyx.testnets.gno.land/${realm.slice("gno.land/".length)}:${id}`}>View on Gno ↗</a>
         </div>}
     </div>
-    {error && <p className="notice" role="status">{error} Showing the last confirmed view.</p>}
+    {error && <div className="notice recovery-calendar-status">
+      <p role="status">{error} Showing the last confirmed view.</p>
+      <button type="button" className="button secondary" onClick={() => setRetry(value => value + 1)}>Retry Onyx read</button>
+    </div>}
     {proposal ? <div className="clinic-grid">
       <ProposalPanel proposal={proposal} clinic={clinic} roster={roster} wallet={wallet} hasFreshRead={!error} readOnly={readOnly} realm={realm} />
       <div>{receipt ? <>
@@ -610,7 +616,10 @@ function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead, readOnl
       <div><p className="kicker">EXACT EXCHANGE</p><h2>What each team gets</h2></div>
       <span className={`tag ${proposal.state === "settled" ? "confirmed" : ""}`}>{proposalLabels[proposal.state] ?? "Unavailable"}</span>
     </div>
-    {proposal.expiry > 0 && <p className="muted">Approval cutoff {deadlineTime(proposal.expiry)}</p>}
+    {realm === RECOVERY_REALM && mine && (open || blocked || proposal.state === "settled") ?
+      <RecoveryTeamSummary clinic={clinic} current={mine.gives} proposed={mine.receives}
+        cutoff={proposal.state === "settled" ? undefined : proposal.expiry} settled={proposal.state === "settled"} /> :
+      proposal.expiry > 0 && <p className="muted">Approval cutoff {deadlineTime(proposal.expiry)}</p>}
     {open && !readOnly && <div className="notice proposal-status" role="status">
       {hasFreshRead ? <>
         <strong>{allApproved ? "Ready to settle" : `${proposal.moves.length - waiting.length} of ${proposal.moves.length} teams approved`}</strong>
@@ -660,6 +669,8 @@ function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead, readOnl
       {!readOnly && (open || blocked) && owner && <button type="button" className="button secondary" disabled={!canSign}
         onClick={() => wallet.send("Withdraw", [clinic.id, proposal.id], "Proposal withdrawal", clinic.id)}>Withdraw proposal</button>}
       <button className="button secondary" type="button" onClick={share}>Copy link</button>
+      {realm === RECOVERY_REALM && !readOnly && <a className="button secondary"
+        href={recoveryHandoffHref(clinic.id, realm, proposal.id, location.origin)}>Track in recovery workspace</a>}
       <span className="caption" role="status">{copied}</span>
     </div>}
   </section>;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { NETWORK, REALM, RECOVERY_REALM, deadlineTime, localTime, readClinic, readProposal, readRecoverySchedule, readRoster, readTip } from "./chain.ts";
 import type { Clinic, Reservation } from "./chain.ts";
@@ -7,13 +7,14 @@ import { findRecoveryPlan } from "./recovery.ts";
 import type { RecoveryPreference } from "./recovery.ts";
 import { answerKey, handoffChanges, isBookingRef, isCurrent, isPreference, makeHandoff, maxHandoffBytes, mergeHandoff, readHandoff, refFor, reviewHandoff } from "./Recovery.handoff.ts";
 import type { AvailabilityHandoff, BookingRef, SavedAvailability } from "./Recovery.handoff.ts";
-import { readStatusLink } from "./Recovery.status.ts";
+import { maxStatusProposals, readStatusLink, readTrackedExchanges, recoveryHandoffHref, recoveryStatusHref, recoveryTrackingKey, saveTrackedExchanges } from "./Recovery.status.ts";
 import { ShareLink } from "./Recovery.ShareLink.tsx";
 import { RecoveryStatus } from "./RecoveryStatus.tsx";
+import { RecoveryTeamSummary, RecoveryWorkspace } from "./RecoveryWorkspace.tsx";
 import type { Wallet } from "./wallet.ts";
 import "./recovery.css";
 
-type RecoveryLink = { request: BookingRef } | { response: RecoveryPreference } | { plan: BookingRef[] } | { status: number[] };
+type RecoveryLink = { request: BookingRef } | { response: RecoveryPreference } | { plan: BookingRef[] } | { status: number[] } | { track: number };
 type RecoveryData = { clinic: Clinic; roster: Reservation[]; chainTime: number; realm: string; conflicts?: ReadonlySet<string> };
 
 const plannerHref = (clinic: number, realm: string) => clinicHref(clinic, realm) + "/recovery";
@@ -33,9 +34,11 @@ function readLink(clinic: number, realm: string): RecoveryLink | null | undefine
     const [key, raw] = [...fields][0];
     if (raw.length > 1024) return null;
     const value = JSON.parse(raw);
-    if (key === "status") {
+    if (key === "status" || key === "track") {
       const ids = readStatusLink(value, clinic, realm);
-      return ids ? { status: ids } : null;
+      if (!ids) return null;
+      if (key === "status") return { status: ids };
+      return ids.length === 1 ? { track: ids[0] } : null;
     }
     const { clinicId, payload, realm: linkRealm = REALM } = value;
     if (clinicId !== clinic || linkRealm !== realm) return null;
@@ -244,7 +247,9 @@ function HandoffPanel({ data, eligible, saved, hasFreshRead, onImport }: {
   </details>;
 }
 
-function RecoveryPlanner({ data, hasFreshRead, response }: { data: RecoveryData; hasFreshRead: boolean; response?: RecoveryPreference }) {
+function RecoveryPlanner({ data, hasFreshRead, response, tracked }: {
+  data: RecoveryData; hasFreshRead: boolean; response?: RecoveryPreference; tracked: number;
+}) {
   const { clinic, realm, chainTime } = data;
   const eligible = availableSlots(data);
   const [preferences, setPreferences] = useState<SavedAvailability[]>(() => readPreferences(clinic.id, realm));
@@ -302,6 +307,8 @@ function RecoveryPlanner({ data, hasFreshRead, response }: { data: RecoveryData;
   </section>;
 
   return <>
+    {realm === RECOVERY_REALM && <RecoveryWorkspace recorded={validPreferences.length} eligible={eligible.length}
+      matched={plan?.optimal.rescued} requested={requested} tracked={tracked} exchangeOpen />}
     {response && !responseReviewed && <section className="panel recovery-import" aria-labelledby="response-heading">
       <h2 id="response-heading">Review shared availability</h2>
       {responseSlot ? <>
@@ -318,7 +325,7 @@ function RecoveryPlanner({ data, hasFreshRead, response }: { data: RecoveryData;
         }}>{currentAnswer ? "Replace saved availability" : "Use this reply"}</button>
       </> : <p className="muted">That team’s appointment changed after the link was made. Ask for availability against the current appointment.</p>}
     </section>}
-    <div className="recovery-workspace">
+    <div className="recovery-workspace" id="recovery-availability" tabIndex={-1}>
       <section className="panel recovery-roster" aria-labelledby="recovery-roster-title">
         <div className="panel-heading"><h2 id="recovery-roster-title">Clinic roster</h2><span className="caption">{validPreferences.length} of {eligible.length} recorded</span></div>
         <ul className="recovery-people">
@@ -358,7 +365,7 @@ function RecoveryPlanner({ data, hasFreshRead, response }: { data: RecoveryData;
     </div>
     {realm === RECOVERY_REALM && <HandoffPanel data={data} eligible={eligible} saved={preferences}
       hasFreshRead={hasFreshRead} onImport={importAnswers} />}
-    <section className="panel recovery-results" aria-labelledby="recovery-plan-title">
+    <section className="panel recovery-results" id="recovery-plan" tabIndex={-1} aria-labelledby="recovery-plan-title">
       <div className="panel-heading recovery-result-heading">
         <div><h2 id="recovery-plan-title">Recovery plan</h2>
           <p className="muted">{requested ? "Review the moves and let one of the teams open each exchange." : "Record an availability request to find exchanges."}</p></div>
@@ -394,7 +401,8 @@ function RecoveryRequest({ data, request, hasFreshRead }: { data: RecoveryData; 
   if (!slot) return <section className="panel narrow"><h2>This appointment changed</h2>
     <p className="muted">Ask your organizer for an updated availability link.</p></section>;
   return <section className="panel narrow recovery-request">
-    <div className="panel-heading"><h2>{slot.alias}</h2><span className="caption">{slotLabel(data.clinic, slot)}</span></div>
+    <h2>{slot.alias}</h2>
+    <RecoveryTeamSummary clinic={data.clinic} current={slot} cutoff={data.clinic.cutoff} />
     <p className="muted">Tell your organizer which appointments work. Your booking changes only after every affected team approves and the exchange settles.</p>
     {response ? <>
       <ShareLink value={linkFor(data.clinic.id, data.realm, { response })} label="Copy response link" />
@@ -406,8 +414,9 @@ function RecoveryRequest({ data, request, hasFreshRead }: { data: RecoveryData; 
   </section>;
 }
 
-function RecoveryExchange({ data, plan, wallet, hasFreshRead }: {
-  data: RecoveryData; plan: BookingRef[]; wallet: Wallet; hasFreshRead: boolean;
+function RecoveryExchange({ data, plan, wallet, hasFreshRead, tracked, updateTracking }: {
+  data: RecoveryData; plan: BookingRef[]; wallet: Wallet; hasFreshRead: boolean; tracked: number[];
+  updateTracking: (id: number, track: boolean) => boolean;
 }) {
   const [notice, setNotice] = useState("");
   const [checking, setChecking] = useState(false);
@@ -426,6 +435,12 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead }: {
     (wallet.creation.realm ?? REALM) === realm ? wallet.creation.id : undefined;
   const isMatchingProposal = confirmed?.id === proposalId && confirmed?.matches;
   const findingProposal = proposalId !== undefined && confirmed?.id !== proposalId;
+
+  useEffect(() => {
+    if (realm === RECOVERY_REALM && isMatchingProposal && proposalId !== undefined && !tracked.includes(proposalId)) {
+      updateTracking(proposalId, true);
+    }
+  }, [isMatchingProposal, proposalId, realm, tracked, updateTracking]);
 
   useEffect(() => {
     if (proposalId === undefined) return;
@@ -482,11 +497,13 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead }: {
     <h2>{isMatchingProposal ? "The exact proposal is on Onyx" : slots ? "Review the exact exchange" :
       data.chainTime >= clinic.cutoff ? "The exchange window has closed" : "One of these bookings changed"}</h2>
     {slots ? <>
+      {index >= 0 && wallet.account?.chainId === NETWORK && <RecoveryTeamSummary clinic={clinic}
+        current={slots[index]} proposed={slots[(index + 1) % slots.length]} cutoff={proposalDeadline(data, slots)} />}
       <ExchangeSteps slots={slots} clinic={clinic} />
       <p className="muted">{realm === RECOVERY_REALM ?
         "Creating the proposal approves your own move. Every other team approves its exact move before settlement." :
         "Each team must approve this exact plan before the appointments move."}</p>
-      <p className="caption">Approval cutoff {deadlineTime(proposalDeadline(data, slots))}</p>
+      {(index < 0 || wallet.account?.chainId !== NETWORK) && <p className="caption">Approval cutoff {deadlineTime(proposalDeadline(data, slots))}</p>}
       {Boolean(overlapping?.length) && <div className="notice" role="status">
         <strong>Another booking overlaps with this exchange</strong>
         <ul className="recovery-conflicting-teams">{overlapping?.map(slot => <li key={slot.id}>{slot.alias}</li>)}</ul>
@@ -504,6 +521,12 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead }: {
       <a className="button primary" href={proposalHref(clinic.id, proposalId, realm)} onClick={wallet.clearCreation}>Open confirmed proposal</a>
       {realm === RECOVERY_REALM && <ShareLink label="Copy confirmed proposal link"
         value={new URL(proposalHref(clinic.id, proposalId, realm), location.origin).href} />}
+      {realm === RECOVERY_REALM && <details className="recovery-status-manual" open>
+        <summary>Send the exchange back to your organizer</summary>
+        <ShareLink label="Copy organizer handoff"
+          value={recoveryHandoffHref(clinic.id, realm, proposalId, location.origin)} />
+        {tracked.includes(proposalId) && <a href={recoveryStatusHref(clinic.id, realm, [proposalId], location.origin)}>Follow approvals and both rosters</a>}
+      </details>}
     </>}
     {notice && <p className="notice" role="status">{notice}</p>}
   </section>;
@@ -516,35 +539,59 @@ export function Recovery({ id, refresh, wallet, realm = REALM, readOnly = false 
   const [error, setError] = useState("");
   const [checkAgain, setCheckAgain] = useState(0);
   const [link, setLink] = useState(() => readLink(id, realm));
+  const trackingKey = recoveryTrackingKey(id, realm);
+  const [tracked, setTracked] = useState(() => readTrackedExchanges(trackingKey));
+  const updateTracking = useCallback((proposal: number, track: boolean) => {
+    const current = readTrackedExchanges(trackingKey, tracked);
+    if (current.includes(proposal) === track) {
+      if (current.join() !== tracked.join()) setTracked(current);
+      return true;
+    }
+    if (track && current.length >= maxStatusProposals) return false;
+    const next = track ? [...current, proposal] : current.filter(existing => existing !== proposal);
+    setTracked(next);
+    return saveTrackedExchanges(trackingKey, next);
+  }, [tracked, trackingKey]);
   const sharedIds = link && "status" in link ? link.status : undefined;
+  const incomingId = link && "track" in link ? link.track : undefined;
   const showStatus = Boolean(sharedIds);
   const invalidLink = link === null;
   useEffect(() => {
     const updateLink = () => setLink(readLink(id, realm));
+    const updateTracked = (event: StorageEvent) => {
+      if (event.key === trackingKey || event.key === null) setTracked(readTrackedExchanges(trackingKey));
+    };
     window.addEventListener("hashchange", updateLink);
-    return () => window.removeEventListener("hashchange", updateLink);
-  }, [id, realm]);
+    window.addEventListener("storage", updateTracked);
+    return () => {
+      window.removeEventListener("hashchange", updateLink);
+      window.removeEventListener("storage", updateTracked);
+    };
+  }, [id, realm, trackingKey]);
   useEffect(() => {
     if (invalidLink || (readOnly && !showStatus)) return;
     let active = true;
-    let sequence = 0;
+    let poll: number;
     async function read() {
-      const request = ++sequence;
       try {
         const snapshot = await readSchedule(id, realm, !showStatus);
-        if (active && sequence === request) { setData(snapshot); setError(""); }
+        if (active) { setData(snapshot); setError(""); }
       } catch (reason) {
-        if (active && sequence === request) setError(reason instanceof Error ? reason.message : "Onyx could not load the clinic.");
+        if (active) setError(reason instanceof Error ? reason.message : "Onyx could not load the clinic.");
       }
+      if (active) poll = window.setTimeout(read, 15000);
     }
     void read();
-    const poll = window.setInterval(read, 15000);
-    return () => { active = false; window.clearInterval(poll); };
+    return () => { active = false; window.clearTimeout(poll); };
   }, [id, refresh, realm, readOnly, checkAgain, showStatus, invalidLink]);
 
   const title = showStatus ? "Recovery status" : link && "request" in link ? "Share your availability" :
-    link && "plan" in link ? "Suggested exchange" : "Recover the schedule";
+    link && "plan" in link ? "Suggested exchange" : realm === RECOVERY_REALM ? "Recovery workspace" : "Recover the schedule";
   const clearanceUnavailable = !showStatus && realm === RECOVERY_REALM && data && !error && !calendarChecked(data) && data.chainTime < data.clinic.cutoff;
+  const workspaceStatus = data && !readOnly && !invalidLink && realm === RECOVERY_REALM &&
+    (!link || "response" in link || "track" in link) && <RecoveryStatus
+      clinic={data.clinic} realm={realm} roster={data.roster} hasFreshRead={!error} refresh={refresh}
+      trackedIds={tracked} incomingId={incomingId} updateTracking={updateTracking} />;
   return <div className="recovery">
     <header className="page-head recovery-head">
       <div><a className="recovery-breadcrumb" href={clinicHref(id, realm)}>← {clinicLabel(id, realm)}</a><h1>{title}</h1>
@@ -554,13 +601,17 @@ export function Recovery({ id, refresh, wallet, realm = REALM, readOnly = false 
       <a href={showStatus ? plannerHref(id, realm) : clinicHref(id, realm)} className="button secondary">
         {showStatus ? "Recovery planner" : "Confirmed roster"}</a>
     </header>
-    {error && <p className="notice" role="status">{error}{data && " Showing the last confirmed roster. Actions pause until Onyx responds."}</p>}
+    {error && <div className="notice recovery-calendar-status">
+      <p role="status">{error}{data && " Showing the last confirmed roster. Actions pause until Onyx responds."}</p>
+      <button type="button" className="button secondary" onClick={() => setCheckAgain(previous => previous + 1)}>Retry Onyx read</button>
+    </div>}
     {clearanceUnavailable && <div className="notice recovery-calendar-status">
       <span role="status">Calendar checks are unavailable. {link && "plan" in link ? "Proposing is paused while Onyx reconnects." :
         "You can record availability while Onyx reconnects."}</span>
       <button type="button" className="button secondary" onClick={() => setCheckAgain(previous => previous + 1)}>Retry calendar checks</button>
     </div>}
-    {showStatus ? data ? <RecoveryStatus key={location.hash} clinic={data.clinic} realm={realm} roster={data.roster}
+    {incomingId !== undefined && workspaceStatus}
+    {sharedIds ? data ? <RecoveryStatus key={location.hash} clinic={data.clinic} realm={realm} roster={data.roster}
       hasFreshRead={!error} refresh={refresh} sharedIds={sharedIds} /> : !error && <p className="panel muted" role="status">Reading the clinic roster on Onyx.</p> :
       readOnly ? <section className="panel narrow"><h2>Recovery for this clinic has ended</h2>
       <p className="muted">The clinic roster and its exchange receipts are still available.</p>
@@ -568,11 +619,11 @@ export function Recovery({ id, refresh, wallet, realm = REALM, readOnly = false 
       invalidLink ? <section className="panel narrow"><h2>That recovery link is incomplete</h2>
       <a href={plannerHref(id, realm)}>Open the clinic recovery planner</a></section> :
       !data ? !error && <p className="panel muted" role="status">Reading the clinic roster on Onyx.</p> :
-        link && "plan" in link ? <RecoveryExchange key={location.hash} data={data} plan={link.plan} wallet={wallet} hasFreshRead={!error} /> :
+        link && "plan" in link ? <RecoveryExchange key={location.hash} data={data} plan={link.plan} wallet={wallet}
+          hasFreshRead={!error} tracked={tracked} updateTracking={updateTracking} /> :
           link && "request" in link ? <RecoveryRequest key={location.hash} data={data} request={link.request} hasFreshRead={!error} /> :
             <RecoveryPlanner key={link && "response" in link ? location.hash : "planner"} data={data} hasFreshRead={!error}
-              response={link && "response" in link ? link.response : undefined} />}
-    {data && !readOnly && !invalidLink && realm === RECOVERY_REALM && (!link || "response" in link) &&
-      <RecoveryStatus clinic={data.clinic} realm={realm} roster={data.roster} hasFreshRead={!error} refresh={refresh} />}
+              response={link && "response" in link ? link.response : undefined} tracked={tracked.length} />}
+    {incomingId === undefined && workspaceStatus}
   </div>;
 }

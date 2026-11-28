@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { deadlineTime, localTime, readProposal } from "./chain.ts";
 import type { Clinic, Proposal, Reservation } from "./chain.ts";
 import { clinicHref, proposalHref } from "./routes.ts";
-import { maxStatusProposals, proposalIdFromLink, recoveryStatusHref, statusProposalIds } from "./Recovery.status.ts";
+import { maxStatusProposals, proposalIdFromLink, recoveryStatusHref } from "./Recovery.status.ts";
 import { ShareLink } from "./Recovery.ShareLink.tsx";
 
 type ProposalSnapshot = { proposal?: Proposal; unavailable?: boolean };
@@ -53,15 +53,15 @@ function ConfirmedDeskRosters({ clinic, realm, roster, hasFreshRead }: {
   </div>;
 }
 
-export function RecoveryStatus({ clinic, realm, roster, hasFreshRead, refresh, sharedIds }: {
-  clinic: Clinic; realm: string; roster: Reservation[]; hasFreshRead: boolean; refresh: number; sharedIds?: number[];
+export function RecoveryStatus(props: {
+  clinic: Clinic; realm: string; roster: Reservation[]; hasFreshRead: boolean; refresh: number; sharedIds: number[];
+} | {
+  clinic: Clinic; realm: string; roster: Reservation[]; hasFreshRead: boolean; refresh: number;
+  sharedIds?: undefined; trackedIds: number[]; incomingId?: number; updateTracking: (id: number, track: boolean) => boolean;
 }) {
-  const storageKey = `slotswitch-recovery-status:${realm}:${clinic.id}`;
-  const [ids, setIds] = useState(() => {
-    if (sharedIds) return sharedIds;
-    try { return statusProposalIds(JSON.parse(localStorage.getItem(storageKey) ?? "null")) ?? []; }
-    catch { return []; }
-  });
+  const { clinic, realm, roster, hasFreshRead, refresh, sharedIds } = props;
+  const ids = sharedIds ?? props.trackedIds;
+  const incomingId = props.sharedIds ? undefined : props.incomingId;
   const [snapshots, setSnapshots] = useState<Record<number, ProposalSnapshot>>({});
   const [input, setInput] = useState("");
   const [adding, setAdding] = useState(false);
@@ -92,20 +92,13 @@ export function RecoveryStatus({ clinic, realm, roster, hasFreshRead, refresh, s
     return () => { active = false; window.clearTimeout(timer); };
   }, [clinic.id, realm, ids, refresh, reload]);
 
-  function update(next: number[], message: string) {
-    setIds(next);
-    if (!sharedIds) {
-      try { localStorage.setItem(storageKey, JSON.stringify(next)); }
-      catch { setFeedback(`${message} Copy the link before closing this tab.`); return; }
-    }
-    setFeedback(message);
+  function update(id: number, track: boolean, message: string) {
+    if (props.sharedIds) return;
+    setFeedback(props.updateTracking(id, track) ? message : "The workspace could not save this change. Copy the proposal link to keep it.");
   }
 
-  async function add(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (addingLock.current || ids.length >= maxStatusProposals) return;
-    const id = proposalIdFromLink(input, clinic.id, realm, location.origin);
-    if (!id) { setFeedback("Paste a proposal link for this clinic."); return; }
+  async function add(id: number) {
+    if (sharedIds || addingLock.current || ids.length >= maxStatusProposals) return;
     if (ids.includes(id)) { setFeedback("This exchange is already on the list."); return; }
     setFeedback("");
     setAdding(true);
@@ -117,38 +110,56 @@ export function RecoveryStatus({ clinic, realm, roster, hasFreshRead, refresh, s
         return;
       }
       setSnapshots(previous => ({ ...previous, [id]: { proposal } }));
-      update([...ids, id], `Exchange #${id} added.`);
+      update(id, true, `Exchange #${id} added.`);
       setInput("");
     } catch { setFeedback("Onyx could not check the proposal. Try again."); }
     finally { addingLock.current = false; setAdding(false); }
   }
 
-  return <section className="panel recovery-status" aria-labelledby="recovery-status-heading">
+  function addFromLink(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const id = proposalIdFromLink(input, clinic.id, realm, location.origin);
+    if (id) void add(id);
+    else setFeedback("Paste a proposal link for this clinic.");
+  }
+
+  return <section id="recovery-status" tabIndex={-1} className="panel recovery-status" aria-labelledby="recovery-status-heading">
     <div className="panel-heading"><div><h2 id="recovery-status-heading">{sharedIds ? "Track these exchanges" : "Share recovery status"}</h2>
       <p className="muted">{sharedIds ? "Follow live approvals and bookings for the exchanges in this link." :
-        "Add confirmed proposal links so both desks can follow approvals and bookings."}</p></div>
+        ids.length ? "Share this view so both desks can follow approvals and bookings." :
+          "Confirmed proposals appear here when you open them from the plan or receive a team’s handoff."}</p></div>
       {ids.length > 0 && <button type="button" className="button secondary" onClick={() => setReload(value => value + 1)}>Refresh statuses</button>}
     </div>
+    {incomingId !== undefined && !ids.includes(incomingId) && ids.length < maxStatusProposals &&
+      <div className="notice recovery-calendar-status">
+        <span>Exchange #{incomingId} was shared with this workspace.</span>
+        <button type="button" className="button primary" disabled={adding} onClick={() => void add(incomingId)}>
+          {adding ? "Checking proposal…" : "Track this exchange"}
+        </button>
+      </div>}
     {ids.length > 0 && <ul className="recovery-status-exchanges">
       {ids.map(id => <li key={id}>
         <div><h3>Exchange #{id}</h3><ExchangeStatus snapshot={snapshots[id]} /></div>
         <div className="recovery-status-actions"><a href={proposalHref(clinic.id, id, realm)}>
           {snapshots[id]?.proposal?.state === "settled" ? "Open receipt" : "Open proposal"}</a>
-          <button type="button" className="button secondary" aria-label={`Remove exchange #${id} from this list`}
-            disabled={adding} onClick={() => update(ids.filter(value => value !== id), `Exchange #${id} removed from this list.`)}>Remove</button></div>
+          {!sharedIds && <button type="button" className="button secondary" aria-label={`Remove exchange #${id} from this list`}
+            disabled={adding} onClick={() => update(id, false, `Exchange #${id} removed from this list.`)}>Remove</button>}</div>
       </li>)}
     </ul>}
-    {ids.length < maxStatusProposals ? <form className="form recovery-status-add" onSubmit={add}>
-      <label htmlFor="recovery-status-link">Confirmed proposal link</label>
-      <div><input id="recovery-status-link" type="text" inputMode="url" autoComplete="off" maxLength={512}
-        value={input} onChange={event => setInput(event.target.value)} required disabled={adding} />
-        <button className="button secondary" type="submit" disabled={adding}>{adding ? "Checking proposal…" : "Add exchange"}</button></div>
-    </form> : <p className="caption">This link holds 12 proposals. Remove one to add another.</p>}
+    {!sharedIds && (ids.length < maxStatusProposals ? <details className="recovery-status-manual">
+      <summary>Add an existing proposal link</summary>
+      <form className="form recovery-status-add" onSubmit={addFromLink}>
+        <label htmlFor="recovery-status-link">Confirmed proposal link</label>
+        <div><input id="recovery-status-link" type="text" inputMode="url" autoComplete="off" maxLength={512}
+          value={input} onChange={event => setInput(event.target.value)} required disabled={adding} />
+          <button className="button secondary" type="submit" disabled={adding}>{adding ? "Checking proposal…" : "Add exchange"}</button></div>
+      </form>
+    </details> : <p className="caption">This workspace tracks 12 proposals. Remove one to add another.</p>)}
     {feedback && <p className="caption" role="status">{feedback}</p>}
     {ids.length > 0 && <div className="recovery-status-share">
       <ShareLink key={ids.join(",")} value={recoveryStatusHref(clinic.id, realm, ids, location.origin)} label="Copy recovery status link" />
-      <p className="caption">The link shares these proposals and their live status. Copy an updated link after adding or removing proposals.</p>
+      {!sharedIds && <p className="caption">Copy a new link when the list of exchanges changes.</p>}
     </div>}
-    {sharedIds && <ConfirmedDeskRosters clinic={clinic} realm={realm} roster={roster} hasFreshRead={hasFreshRead} />}
+    {(sharedIds || ids.length > 0) && <ConfirmedDeskRosters clinic={clinic} realm={realm} roster={roster} hasFreshRead={hasFreshRead} />}
   </section>;
 }
