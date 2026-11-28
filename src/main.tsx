@@ -174,9 +174,10 @@ function App() {
   const onyxAddress = connectedWallet.account?.chainId === NETWORK ? connectedWallet.account.address : undefined;
   const { balance, check: checkBalance } = useSignerBalance(onyxAddress, refresh);
   const walletFunded = balance.status === "confirmed" && balance.ugnot !== "0";
+  const needsTestGnot = balance.status === "confirmed" && !walletFunded;
   const walletSetupLabel = connectedWallet.pending ? "Wallet pending" :
     onyxAddress && connectedWallet.ready && walletFunded ? "Wallet ready" :
-      balance.status === "confirmed" && balance.ugnot === "0" ? "Get test GNOT" : "Wallet setup";
+      needsTestGnot ? "Get test GNOT" : "Wallet setup";
 
   function checkExtension() {
     setInstalled(Boolean(window.adena));
@@ -218,7 +219,8 @@ function App() {
 
   const archive = v3Enabled && realm !== currentRealm;
   const wallet = { ...connectedWallet, connect: connectFromAction,
-    ...(archive && { ready: false, send: async () => undefined, sendBatch: async () => undefined }) };
+    ready: connectedWallet.ready && !needsTestGnot && !archive,
+    ...(archive && { send: async () => undefined, sendBatch: async () => undefined }) };
   const clinic = safeId(route[1]);
   const proposal = safeId(route[3]);
   const isClinic = route[0] === "clinic" && clinic && (route.length === 2 || (route.length === 4 && route[2] === "proposal" && proposal));
