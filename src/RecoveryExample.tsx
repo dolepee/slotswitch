@@ -119,9 +119,9 @@ function RecoveryWorkspace({ fixture }: { fixture: ExampleFixture }) {
     <header className="example-intro">
       <div>
         <h1>{hosted ? "Recover four bookings after opening" : "Recover a schedule across two desks"}</h1>
-        <p className="example-lead">{hosted ? "The mentor clinic was already open. Four teams needed new times, and no pair could swap. Use their recorded availability to find a rotation across both desks." :
+        <p className="example-lead">{hosted ? "The mentor clinic was already open. Four teams needed new times, and no pair swap met their requests. Use their recorded availability to find a rotation across both desks." :
           "Every appointment was booked. Nine teams needed another time. Each desk controls its appointments, and each team approves its exact move."}</p>
-        <p className="caption">{hosted ? "Clinic #10 · 12 synthetic Onyx bookings · No wallet needed" : "12 bookings from a synthetic Onyx test · Times in WAT · No wallet needed"}</p>
+        <p className="caption">{hosted ? "Clinic #10 · 12 synthetic Onyx bookings · Times in WAT (UTC+1) · No wallet needed" : "12 bookings from a synthetic Onyx test · Times in WAT · No wallet needed"}</p>
       </div>
       <section className="example-score" aria-label="Requests matched" aria-live="polite" aria-atomic="true">
         <h2>Requests matched</h2>
@@ -171,7 +171,7 @@ function RecoveryWorkspace({ fixture }: { fixture: ExampleFixture }) {
       </section>
       <section className="panel example-suggestions" aria-labelledby="example-suggestions-heading">
         <h2 id="example-suggestions-heading">Suggested exchanges</h2>
-        <p className="muted">{hosted ? "Each team would take the next team’s time. In a real exchange, every affected team approves its exact move before the bookings change together." :
+        <p className="muted">{hosted ? "Each team would take the next team’s time. In the live app, every affected team approves its exact move before the bookings change together." :
           "This recorded example uses two- and three-team exchanges. Each exchange applies all its moves together after approval."}</p>
         {current.optimal.cycles.length ? <ul className="example-cycle-list">
           {current.optimal.cycles.map(cycle => <SuggestedCycle key={cycle.slots.map(slot => slot.id).join("-")} cycle={cycle} label={slotLabel} />)}

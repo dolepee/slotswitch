@@ -38,7 +38,7 @@ function Home() {
     <div className="hero-intro">
       <div>
         <h1>Two mentor desks. <span>One confirmed roster.</span></h1>
-        <p className="hero-lead">Recover appointments when teams need a new time. Each desk keeps control of its bookings. Every affected team approves its new time, then one Onyx transaction updates both rosters together.</p>
+        <p className="hero-lead">Recover appointments when teams need a new time. Each desk issues its own appointments. Every affected team approves its new time, then one Onyx transaction updates both rosters together.</p>
         <a className="button primary hero-example" href={recoveryExampleHref}>Try schedule recovery <span aria-hidden="true">→</span></a>
       </div>
       {v4Enabled && <section className="hero-proof" aria-labelledby="hero-proof-title">
