@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NETWORK, REALM, blockLink, localTime, resultLink, txLink } from "./chain.ts";
+import { NETWORK, REALM, RECOVERY_REALM, blockLink, localTime, resultLink, txLink } from "./chain.ts";
 import type { Reservation, TxRef } from "./chain.ts";
 import { findRecoveryPlan } from "./recovery.ts";
 import type { RecoveryCycle, RecoveryPreference } from "./recovery.ts";
@@ -10,21 +10,33 @@ type Snapshot = TxRef & { time: number };
 type Settlement = TxRef & { proposal: number; slots: number[] };
 type Refusal = TxRef & { proposal: number; reason: string };
 type CrossClinicSettlement = TxRef & { id: number; kind: "swap" | "vacancy" };
-type RecoveryFixture = {
-  chain: string;
-  realm: string;
-  synthetic: boolean;
-  clinic: number;
+type ReplayInputs = {
   snapshot: Snapshot;
   roster: Reservation[];
   preferences: RecoveryPreference[];
   focusSlot: number;
+};
+type RecoveryFixture = ReplayInputs & {
+  chain: string;
+  realm: string;
+  synthetic: boolean;
+  clinic: number;
   settlements: Settlement[];
   refusals: Refusal[];
   crossClinicSettlements?: CrossClinicSettlement[];
   crossClinicRefusal?: TxRef;
   duringClinic?: TxRef & { clinic: number; proposal: number; calendarRefusal: TxRef };
 };
+type HostedFixture = {
+  chain: string;
+  synthetic: boolean;
+  replay: ReplayInputs;
+  duringClinic: TxRef & { realm: string; clinic: number; proposal: number; before: Reservation[] };
+};
+type ExampleFixture = { hosted: HostedFixture } | { archive: RecoveryFixture };
+const hostedReceipt = "/v4/clinic/10/proposal/1";
+const hostedScenario = "/example?scenario=clinic-10";
+export const recoveryExampleHref = import.meta.env.VITE_SLOTSWITCH_V4 === "true" ? hostedScenario : "/example";
 
 const readFixture = async (signal: AbortSignal): Promise<RecoveryFixture> => {
   const response = await fetch("/recovery-example.json", { signal });
@@ -38,8 +50,21 @@ const readFixture = async (signal: AbortSignal): Promise<RecoveryFixture> => {
   return fixture;
 };
 
+async function readHostedFixture(signal: AbortSignal): Promise<HostedFixture> {
+  const response = await fetch("/hosted-recovery-proof.json", { signal });
+  if (!response.ok) throw new Error("Clinic replay unavailable");
+  const fixture: HostedFixture = await response.json();
+  const { replay, duringClinic } = fixture;
+  if (fixture.chain !== NETWORK || !fixture.synthetic || duringClinic?.realm !== RECOVERY_REALM ||
+    duringClinic.clinic !== 10 || duringClinic.proposal !== 1 || duringClinic.before?.length !== 4 ||
+    replay?.roster?.length !== 12 || replay.preferences?.length !== 4 ||
+    !Number.isSafeInteger(replay.snapshot?.time) || !Number.isSafeInteger(replay.snapshot?.height) ||
+    !replay.roster.some(slot => slot.id === replay.focusSlot)) throw new Error("Clinic replay unavailable");
+  return fixture;
+}
+
 const formatBlock = (height: number) => `Block ${height.toLocaleString("en-US")}`;
-const exchangeName = (count: number) => count === 2 ? "Two-team swap" : "Three-team rotation";
+const exchangeName = (count: number) => count === 2 ? "Two-team swap" : count === 3 ? "Three-team rotation" : "Four-team rotation";
 
 function Score({ label, count, requested }: { label: string; count: number; requested: number }) {
   return <div className="example-score-row">
@@ -62,20 +87,21 @@ function SuggestedCycle({ cycle, label }: { cycle: RecoveryCycle; label: (slot: 
   </li>;
 }
 
-function RecoveryWorkspace({ fixture }: { fixture: RecoveryFixture }) {
-  const { roster, snapshot } = fixture;
-  const [preferences, setPreferences] = useState(fixture.preferences);
-  const [selectedId, setSelectedId] = useState(fixture.focusSlot);
+function RecoveryWorkspace({ fixture }: { fixture: ExampleFixture }) {
+  const hosted = "hosted" in fixture ? fixture.hosted : undefined;
+  const archive = "archive" in fixture ? fixture.archive : undefined;
+  const inputs = "hosted" in fixture ? fixture.hosted.replay : fixture.archive;
+  const { snapshot } = inputs;
+  const roster = hosted ? [...inputs.roster].sort((left, right) => left.alias.localeCompare(right.alias, "en", { numeric: true })) : inputs.roster;
+  const [preferences, setPreferences] = useState(inputs.preferences);
+  const [selectedId, setSelectedId] = useState(inputs.focusSlot);
   const selected = roster.find(slot => slot.id === selectedId) ?? roster[0];
   const activePreference = preferences.find(entry => entry.slotId === selected.id);
   const kind = activePreference?.kind ?? "no-response";
   const selectedTimes = activePreference?.acceptableSlotIds ?? [];
   const slotLabel = (slot: Reservation) => `${localTime(slot.start)} · ${slot.issuer === roster[0].issuer ? "Desk A" : "Desk B"}`;
   const requested = preferences.filter(entry => entry.kind === "needs-move").length;
-  const current = findRecoveryPlan(roster, preferences, { chainTime: snapshot.time });
-  const coordinated = coordinatorMatches(roster, preferences);
-  const recorded = findRecoveryPlan(roster, fixture.preferences, { chainTime: snapshot.time });
-  const onyxCount = fixture.settlements.reduce((count, item) => count + item.slots.length, 0);
+  const current = findRecoveryPlan(roster, preferences, { chainTime: snapshot.time, maxCycleSize: hosted ? 4 : 3 });
 
   function changeKind(next: RecoveryPreference["kind"] | "no-response", acceptableSlotIds: readonly number[] = selectedTimes) {
     const remaining = preferences.filter(entry => entry.slotId !== selected.id);
@@ -92,34 +118,39 @@ function RecoveryWorkspace({ fixture }: { fixture: RecoveryFixture }) {
   return <div className="example-recovery">
     <header className="example-intro">
       <div>
-        <h1>Recover a schedule across two desks</h1>
-        <p className="example-lead">Every appointment was booked. Nine teams needed another time. Each desk controls its appointments, and each team approves its exact move.</p>
-        <p className="caption">12 bookings from a synthetic Onyx test · Times in WAT · No wallet needed</p>
+        <h1>{hosted ? "Recover four bookings after opening" : "Recover a schedule across two desks"}</h1>
+        <p className="example-lead">{hosted ? "The mentor clinic was already open. Four teams needed new times, and no pair could swap. Use their recorded availability to find a rotation across both desks." :
+          "Every appointment was booked. Nine teams needed another time. Each desk controls its appointments, and each team approves its exact move."}</p>
+        <p className="caption">{hosted ? "Clinic #10 · 12 synthetic Onyx bookings · No wallet needed" : "12 bookings from a synthetic Onyx test · Times in WAT · No wallet needed"}</p>
       </div>
       <section className="example-score" aria-label="Requests matched" aria-live="polite" aria-atomic="true">
         <h2>Requests matched</h2>
         <Score label="SlotSwitch swaps and rotations" count={current.optimal.rescued} requested={requested} />
-        <Score label="Coordinator with write access" count={coordinated} requested={requested} />
+        {archive && <Score label="Coordinator with write access" count={coordinatorMatches(roster, preferences)} requested={requested} />}
         <Score label="Two-team swaps only" count={current.pairOnly.rescued} requested={requested} />
       </section>
     </header>
-    <section className="panel compact example-authority" aria-label="How permissions differ">
+    {archive && <section className="panel compact example-authority" aria-label="How permissions differ">
       <p>A coordinator who can edit both calendars can apply their assignment directly. SlotSwitch gives each desk control over issuing appointments. Every affected team authorizes its own move, and both desks read the same confirmed roster.</p>
-      {import.meta.env.VITE_SLOTSWITCH_V4 === "true" && fixture.duringClinic &&
+      {import.meta.env.VITE_SLOTSWITCH_V4 === "true" && archive.duringClinic &&
         <div className="button-row">
-          <a className="button secondary" href={`/v4/clinic/${fixture.duringClinic.clinic}/proposal/${fixture.duringClinic.proposal}`}>Four-team rotation after opening ↗</a>
-          <a href={resultLink(fixture.duringClinic.calendarRefusal.height)}>Calendar conflict refused ↗</a>
+          <a className="button secondary" href={hostedScenario}>Try the Clinic #10 recovery ↗</a>
+          <a href={`/v4/clinic/${archive.duringClinic.clinic}/proposal/${archive.duringClinic.proposal}`}>Earlier four-team receipt ↗</a>
+          <a href={resultLink(archive.duringClinic.calendarRefusal.height)}>Calendar conflict refused ↗</a>
         </div>}
-    </section>
+    </section>}
     <div className="example-workspace">
       <section className="panel example-editor" aria-labelledby="example-edit-heading">
         <div className="panel-heading"><h2 id="example-edit-heading">Edit availability</h2>
-          <button className="example-reset" type="button" onClick={() => { setPreferences(fixture.preferences); setSelectedId(fixture.focusSlot); }}
-            disabled={preferences === fixture.preferences && selectedId === fixture.focusSlot}>Reset sample</button></div>
-        <p className="muted">Try removing Team D’s time from Team F’s availability.</p>
+          <button className="example-reset" type="button" onClick={() => { setPreferences(inputs.preferences); setSelectedId(inputs.focusSlot); }}
+            disabled={preferences === inputs.preferences && selectedId === inputs.focusSlot}>Reset sample</button></div>
+        <p className="muted">{hosted ? (selected.id === inputs.focusSlot ?
+          "Uncheck Team 2’s time to see what happens when Team 1 can’t take it. Changes only affect this replay." :
+          "Change which times this team can take. Changes only affect this replay.") :
+          "Try removing Team D’s time from Team F’s availability."}</p>
         <div className="example-controls">
           <label>Team<select value={selected.id} onChange={event => setSelectedId(Number(event.currentTarget.value))}>
-            {roster.map(slot => <option key={slot.id} value={slot.id}>{slot.alias}</option>)}
+            {roster.map(slot => <option key={slot.id} value={slot.id} disabled={hosted && slot.start <= snapshot.time}>{slot.alias}{hosted && slot.start <= snapshot.time ? " (started)" : ""}</option>)}
           </select></label>
           <label>Availability<select value={kind} onChange={event => changeKind(event.currentTarget.value as typeof kind)}>
             <option value="needs-move">Needs a move</option><option value="can-help">Can help</option><option value="no-response">No response</option>
@@ -131,15 +162,17 @@ function RecoveryWorkspace({ fixture }: { fixture: RecoveryFixture }) {
           {kind === "no-response" && <p className="caption">Choose an availability status to enter their times.</p>}
           <div className="example-times-grid">
             {roster.filter(slot => slot.id !== selected.id).map(slot => <label key={slot.id}>
-              <input type="checkbox" checked={selectedTimes.includes(slot.id)} onChange={event => changeTime(slot.id, event.currentTarget.checked)} />
-              <span><strong>{slot.alias}</strong><small>{slotLabel(slot)}</small></span>
+              <input type="checkbox" checked={selectedTimes.includes(slot.id)} disabled={hosted && slot.start <= snapshot.time}
+                onChange={event => changeTime(slot.id, event.currentTarget.checked)} />
+              <span><strong>{slot.alias}</strong><small>{slotLabel(slot)}{hosted && slot.start <= snapshot.time ? " · Started" : ""}</small></span>
             </label>)}
           </div>
         </fieldset>
       </section>
       <section className="panel example-suggestions" aria-labelledby="example-suggestions-heading">
         <h2 id="example-suggestions-heading">Suggested exchanges</h2>
-        <p className="muted">This recorded example uses two- and three-team exchanges. Each exchange applies all its moves together after approval.</p>
+        <p className="muted">{hosted ? "Each team would take the next team’s time. In a real exchange, every affected team approves its exact move before the bookings change together." :
+          "This recorded example uses two- and three-team exchanges. Each exchange applies all its moves together after approval."}</p>
         {current.optimal.cycles.length ? <ul className="example-cycle-list">
           {current.optimal.cycles.map(cycle => <SuggestedCycle key={cycle.slots.map(slot => slot.id).join("-")} cycle={cycle} label={slotLabel} />)}
         </ul> : <p className="notice example-empty">The current availability does not produce an exchange.</p>}
@@ -153,7 +186,23 @@ function RecoveryWorkspace({ fixture }: { fixture: RecoveryFixture }) {
         </div>}
       </section>
     </div>
-    <section className="panel example-onyx" aria-labelledby="example-onyx-heading">
+    {hosted && <section className="panel example-onyx" aria-labelledby="example-onyx-heading">
+      <div className="example-onyx-heading"><div>
+        <h2 id="example-onyx-heading">What settled on Onyx</h2>
+        <p className="muted">In the recorded test, four teams approved their exact moves. The last approval settled all four bookings in one transaction. The other eight kept their times.</p>
+        <a className="caption example-snapshot" href={blockLink(snapshot.height)}>Roster at proposal · {formatBlock(snapshot.height)}</a>
+      </div><a className="button secondary" href={hostedReceipt}>Open confirmed Onyx receipt</a></div>
+      <a className="caption example-snapshot" href="/example">Try the nine-request example</a>
+    </section>}
+    {archive && <ArchiveProofs fixture={archive} />}
+  </div>;
+}
+
+function ArchiveProofs({ fixture }: { fixture: RecoveryFixture }) {
+  const { roster, snapshot } = fixture;
+  const recorded = findRecoveryPlan(roster, fixture.preferences, { chainTime: snapshot.time });
+  const onyxCount = fixture.settlements.reduce((count, item) => count + item.slots.length, 0);
+  return <section className="panel example-onyx" aria-labelledby="example-onyx-heading">
       <div className="example-onyx-heading"><div>
         <h2 id="example-onyx-heading">What settled on Onyx</h2>
         <p className="muted">Three separate transactions recovered {onyxCount} of the original {fixture.preferences.length} requests.
@@ -188,24 +237,26 @@ function RecoveryWorkspace({ fixture }: { fixture: RecoveryFixture }) {
             <ul><li><a href="/transfers/1">Read the cross-clinic transfer receipt</a></li></ul>}
         </div>
       </div>
-    </section>
-  </div>;
+    </section>;
 }
 
 export function RecoveryExample() {
-  const [fixture, setFixture] = useState<RecoveryFixture>();
+  const hosted = recoveryExampleHref === hostedScenario && new URLSearchParams(location.search).get("scenario") === "clinic-10";
+  const [fixture, setFixture] = useState<ExampleFixture>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    readFixture(controller.signal).then(setFixture).catch(() => {
+    const request = hosted ? readHostedFixture(controller.signal).then(data => ({ hosted: data })) :
+      readFixture(controller.signal).then(data => ({ archive: data }));
+    request.then(setFixture).catch(() => {
       if (!controller.signal.aborted) setFailed(true);
     });
     return () => controller.abort();
-  }, []);
+  }, [hosted]);
   if (fixture) return <RecoveryWorkspace fixture={fixture} />;
   return <section className="panel narrow" aria-live="polite">
-    <h1>Recover a schedule across two desks</h1>
+    <h1>{hosted ? "Recover four bookings after opening" : "Recover a schedule across two desks"}</h1>
     <p className="muted">{failed ? "The sample could not load. Open the confirmed clinic to see the finished schedule." : "Loading the recorded clinic."}</p>
-    {failed && <a href="/clinic/3">View confirmed roster</a>}
+    {failed && <a href={hosted ? hostedReceipt : "/clinic/3"}>{hosted ? "Open confirmed Onyx receipt" : "View confirmed roster"}</a>}
   </section>;
 }

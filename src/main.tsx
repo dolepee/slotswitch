@@ -6,7 +6,7 @@ import { ClinicPage, NewClinic } from "./ClinicApp.tsx";
 import { ExchangeMap } from "./ExchangeMap.tsx";
 import { Replay } from "./Replay.tsx";
 import { Recovery } from "./Recovery.tsx";
-import { RecoveryExample } from "./RecoveryExample.tsx";
+import { RecoveryExample, recoveryExampleHref } from "./RecoveryExample.tsx";
 import { SignerSetup } from "./SignerSetup.tsx";
 import type { SignerBalance } from "./SignerSetup.tsx";
 import { Transfers } from "./Transfers.tsx";
@@ -39,7 +39,7 @@ function Home() {
       <div>
         <h1>Two mentor desks. <span>One confirmed roster.</span></h1>
         <p className="hero-lead">Recover appointments when teams need a new time. Each desk keeps control of its bookings. Every affected team approves its new time, then one Onyx transaction updates both rosters together.</p>
-        <a className="button primary hero-example" href="/example">Try schedule recovery <span aria-hidden="true">→</span></a>
+        <a className="button primary hero-example" href={recoveryExampleHref}>Try schedule recovery <span aria-hidden="true">→</span></a>
       </div>
       {v4Enabled && <section className="hero-proof" aria-labelledby="hero-proof-title">
         <h2 id="hero-proof-title">Four bookings recovered after opening</h2>
@@ -271,7 +271,7 @@ function App() {
     </main>
     <footer className="frame site-footer">
       <a className="wordmark" href="/"><Mark /> SlotSwitch</a>
-      <nav aria-label="Footer navigation"><a href="/example" aria-current={example ? "page" : undefined}>Recovery example</a>
+      <nav aria-label="Footer navigation"><a href={recoveryExampleHref} aria-current={example && location.pathname + location.search === recoveryExampleHref ? "page" : undefined}>Recovery example</a>
         <a href="/demo" aria-current={replay ? "page" : undefined}>Replay</a>
         <a href={`https://onyx.testnets.gno.land/${currentRealm.slice("gno.land/".length)}`}>View realm on Onyx <span aria-hidden="true">↗</span></a></nav>
     </footer>
