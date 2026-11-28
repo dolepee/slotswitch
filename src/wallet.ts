@@ -1,9 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { ChainError, NETWORK, REALM, RPC, findResult, isSlotSwitchRealm, normalHash, readTip, versionForRealm } from "./chain.ts";
-import type { PendingTx, TxRef } from "./chain.ts";
+import { ChainError, NETWORK, REALM, RECOVERY_REALM, RPC, findResult, isSlotSwitchRealm, normalHash, readRecoverySchedule, readTip, versionForRealm } from "./chain.ts";
+import type { IntendedCall, PendingTx, TxRef } from "./chain.ts";
 
 type Account = { address: string; chainId: string };
 type WalletReply<T> = { status: string; type?: string; message?: string; data?: T };
+type SetupCall = { method: string; args: (string | number | boolean)[] };
 type ContractCall = {
   type: "/vm.m_call";
   value: { caller: string; send: string; pkg_path: string; func: string; args: string[] };
@@ -71,12 +72,22 @@ function supportsTransfer(realm: string) {
   return version !== undefined && version >= 2;
 }
 
+function isSetupBatch(value: unknown, clinic: number | undefined, realm: string | undefined): value is IntendedCall[] {
+  if (realm !== RECOVERY_REALM || !validID(clinic) || !Array.isArray(value) || value.length < 1 || value.length > 12) return false;
+  const method = value[0]?.method;
+  return (method === "Enroll" || method === "Issue") && value.every(call => call?.method === method &&
+    Array.isArray(call.args) && call.args.length === 3 && call.args[0] === String(clinic) &&
+    call.args.every((arg: unknown) => typeof arg === "string"));
+}
+
 function readPending(): PendingTx | null {
   try {
     const value: PendingTx | null = JSON.parse(sessionStorage.getItem(sessionKey) || "null");
     if (!value || !addressPattern.test(value.account) || typeof value.action !== "string" ||
         !Number.isSafeInteger(value.start) || value.start < 0 || (value.realm && !isSlotSwitchRealm(value.realm))) return null;
-    const hasIntent = Boolean(value.realm && typeof value.method === "string" &&
+    const batch = isSetupBatch(value.calls, value.clinic, value.realm);
+    if (value.calls !== undefined && !batch) return null;
+    const hasIntent = batch || Boolean(value.realm && typeof value.method === "string" &&
       Array.isArray(value.args) && value.args.every(arg => typeof arg === "string"));
     const hash = value.hash ? normalHash(value.hash) : undefined;
     if (!hash && !hasIntent) return null;
@@ -120,6 +131,7 @@ function refusedBeforeSigning(type: string | undefined) {
 }
 
 const unknownSubmission = "Adena did not provide a transaction hash. Check its activity for this request and verify the hash here before trying again.";
+const unknownBatch = "Adena did not provide a transaction hash. Check whether the batch committed before trying again.";
 
 export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
   const [account, setAccount] = useState<Account>();
@@ -189,7 +201,7 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
 
   async function resolve(initial: PendingTx, retries: number): Promise<Confirmed | undefined> {
     let tx = initial;
-    if (!tx.hash && !tx.candidate) {
+    if (!tx.hash && !tx.candidate && !tx.calls) {
       setMessage({ text: unknownSubmission, stage: "unknown" });
       return;
     }
@@ -221,7 +233,8 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
         return response.error ? undefined : response;
       }
       if (search.mismatch) {
-        savePending({ ...tx, candidate: undefined, nextHeight: undefined, locatedHeight: undefined });
+        savePending({ ...tx, hash: undefined, candidate: undefined, hint: undefined,
+          hintChecked: undefined, nextHeight: undefined, locatedHeight: undefined });
         setMessage({ text: "That confirmed transaction does not match this wallet request. Check the hash in Adena activity.",
           stage: "unknown", error: true });
         return;
@@ -247,7 +260,7 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
 
   async function reconcilePending(value: string) {
     const tx = currentPending.current;
-    if (!tx || tx.hash || !tx.method || !tx.args || !tx.realm || !begin()) return;
+    if (!tx || tx.hash || !tx.realm || (!tx.calls && (!tx.method || !tx.args)) || !begin()) return;
     try {
       let candidate: string;
       try { candidate = normalHash(value.trim()); }
@@ -260,6 +273,24 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
       savePending(checking);
       setMessage({ text: "Checking that hash against the exact wallet request on Onyx.", stage: "checking" });
       await resolve(checking, 1);
+    } finally {
+      end();
+    }
+  }
+
+  async function reviewSetupForRetry() {
+    const tx = currentPending.current;
+    if (!tx?.calls || !tx.clinic || !tx.realm || !begin()) return;
+    try {
+      setMessage({ text: "Checking the batch and refreshing the confirmed roster.", stage: "checking" });
+      await resolve(tx, 1);
+      if (!currentPending.current) return;
+      await readRecoverySchedule(tx.clinic, tx.realm);
+      savePending(null);
+      setMessage({ text: "Review the roster before retrying. The setup sheet skips already confirmed rows.", stage: "review" });
+      onConfirmed();
+    } catch {
+      setMessage({ text: "Onyx could not refresh the roster. Check again before retrying the batch.", stage: "unconfirmed", error: true });
     } finally {
       end();
     }
@@ -290,7 +321,7 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
     if (!busy) void restoreAccount();
   }, [busy]);
 
-  async function send(func: string, args: (string | number | boolean)[], action: string, clinic?: number, realm = defaultRealm) {
+  async function submit(calls: IntendedCall[], action: string, clinic: number | undefined, realm: string, batch = false) {
     const previousPending = currentPending.current;
     if (previousPending || !account || !begin()) return;
     setMessage(undefined);
@@ -301,41 +332,43 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
       if (active.chainId !== NETWORK) throw new ChainError("Switch Adena to Onyx before signing.");
       if (active.address !== account.address) throw new ChainError("Your wallet changed. Review the action and try again.");
       const tip = await readTip();
-      const strings = args.map(String);
-      const intent: PendingTx = { start: tip.height + 1, account: active.address, action, clinic, realm, method: func, args: strings,
-        creation: func === "Create" ? "clinic" : func === "Propose" || func === "ProposeCycle" ? "proposal" :
-          func === "ProposeTransfer" && supportsTransfer(realm) ? "transfer" : undefined };
+      const first = calls[0];
+      const intent: PendingTx = { start: tip.height + 1, account: active.address, action, clinic, realm,
+        ...(batch ? { calls } : { ...first,
+          creation: first.method === "Create" ? "clinic" : first.method === "Propose" || first.method === "ProposeCycle" ? "proposal" :
+            first.method === "ProposeTransfer" && supportsTransfer(realm) ? "transfer" : undefined }) };
       const provider = wallet();
       // Keep the intent through a reload or a lost wallet response, without
       // treating any request as a confirmed submission until Onyx proves it.
       savePending(intent);
       setMessage({ text: `Review ${action.toLowerCase()} in Adena. Close its result screen after submitting.`, stage: "review" });
       const reply = await provider.DoContract({
-        messages: [{ type: "/vm.m_call",
-          value: { caller: active.address, send: "", pkg_path: realm, func, args: strings } }],
+        messages: calls.map(({ method, args }) => ({ type: "/vm.m_call",
+          value: { caller: active.address, send: "", pkg_path: realm, func: method, args } })),
         networkInfo: { chainId: NETWORK, rpcUrl: RPC },
       });
       if (!reply.data?.hash) {
-        if (reply.status !== "success" && refusedByWallet(reply)) {
+        if (reply.status !== "success" && refusedByWallet(reply) && (!batch || reply.type !== "TRANSACTION_REJECTED")) {
           savePending(null);
           setMessage({ text: "Adena declined the request. You can try again.", stage: "refused", error: true });
         } else if (reply.status !== "success" && refusedBeforeSigning(reply.type)) {
           savePending(null);
           setMessage({ text: reply.message || "Adena could not prepare the request.", stage: "error", error: true });
         } else {
-          setMessage({ text: unknownSubmission, stage: "unknown" });
+          setMessage({ text: batch ? unknownBatch : unknownSubmission, stage: "unknown" });
         }
         return;
       }
       const height = Number(reply.data.height);
       const tx: PendingTx = { ...intent, hash: normalHash(reply.data.hash), hint: validID(height) ? height : undefined };
       savePending(tx);
-      setMessage({ text: "Transaction submitted. Waiting for Onyx confirmation.", stage: "checking" });
+      setMessage({ text: reply.status === "success" ? "Transaction submitted. Waiting for Onyx confirmation." :
+        "Adena returned an error. Checking whether Onyx committed this transaction.", stage: "checking" });
       return await resolve(tx, 6);
     } catch (error) {
       const pendingTx = currentPending.current;
       setMessage(pendingTx?.hash ? { text: "Onyx could not confirm this transaction yet. Try checking again.", stage: "unconfirmed" } :
-        pendingTx ? { text: unknownSubmission, stage: "unknown" } :
+        pendingTx ? { text: pendingTx.calls ? unknownBatch : unknownSubmission, stage: "unknown" } :
           { text: error instanceof Error ? error.message : "The wallet could not prepare the transaction.", stage: "error", error: true });
       return undefined;
     } finally {
@@ -343,11 +376,24 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
     }
   }
 
+  function send(method: string, args: (string | number | boolean)[], action: string, clinic?: number, realm = defaultRealm) {
+    return submit([{ method, args: args.map(String) }], action, clinic, realm);
+  }
+
+  async function sendBatch(calls: readonly SetupCall[], action: string, clinic: number, realm = defaultRealm) {
+    const intended = calls.map(({ method, args }) => ({ method, args: args.map(String) }));
+    if (!isSetupBatch(intended, clinic, realm)) {
+      if (!operation.current) setMessage({ text: "Review one clinic’s enrollment or appointment batch before signing.", stage: "error", error: true });
+      return;
+    }
+    return submit(intended, action, clinic, realm, true);
+  }
+
   const confirmedCreation = !pending && creation && (creation.realm ?? REALM) === defaultRealm &&
     (!account || account.address === creation.account) ? creation : null;
   const pendingState: PendingState | undefined = !pending ? undefined :
     busy && message?.stage !== "review" ? "checking" : pending.hash ? "unconfirmed" : "unknown";
-  return { account, busy, pending, pendingState, creation: confirmedCreation, clearCreation, message, connect, send, refreshPending, reconcilePending,
+  return { account, busy, pending, pendingState, creation: confirmedCreation, clearCreation, message, connect, send, sendBatch, refreshPending, reconcilePending, reviewSetupForRetry,
     ready: account?.chainId === NETWORK && !busy && !pending };
 }
 

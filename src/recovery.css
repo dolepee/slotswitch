@@ -65,6 +65,22 @@
 .recovery-reply-review { display: grid; gap: 8px; margin: 12px 0; }
 .recovery-reply-review dt { font-weight: 700; }
 .recovery-reply-review dd { margin: 2px 0 0; color: var(--subtle); }
+.recovery-status { display: grid; gap: 14px; }
+.recovery-status .panel-heading { flex-wrap: wrap; gap: 8px 16px; }
+.recovery-status .panel-heading .muted { margin-top: 4px; }
+.recovery-status-exchanges, .recovery-status-bookings { list-style: none; margin: 0; padding: 0; }
+.recovery-status-exchanges > li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.recovery-status-exchanges h3 { margin-bottom: 5px; }
+.recovery-status-exchanges p + p { margin-top: 5px; }
+.recovery-status-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.recovery-status-add.form { margin: 0; gap: 5px; }
+.recovery-status-add > div { display: flex; align-items: stretch; flex-wrap: wrap; gap: 8px; }
+.recovery-status-add input { flex: 1 1 220px; min-width: 0; }
+.recovery-status-share { display: grid; gap: 7px; min-width: 0; }
+.recovery-status-rosters { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 14px; }
+.recovery-status-desks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.recovery-status-bookings li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding: 7px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.recovery-status-bookings time { font-variant-numeric: tabular-nums; color: var(--subtle); }
 .clinic-page-actions { justify-content: flex-end; }
 
 @media (max-width: 790px) {
@@ -80,4 +96,5 @@
   .recovery-option-list { grid-template-columns: 1fr; }
   .recovery-moves li { grid-template-columns: 1fr; gap: 4px; }
   .recovery-results .panel-heading { gap: 8px; }
+  .recovery-status-desks { grid-template-columns: 1fr; }
 }

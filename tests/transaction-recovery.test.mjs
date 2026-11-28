@@ -29,10 +29,13 @@ function field(tag, value) {
   return Buffer.concat([Buffer.from([tag, ...length]), bytes]);
 }
 
-function signedCall(holder, realm, method, args, extraFields = []) {
+function call(holder, realm, method, args, extraFields = []) {
   const body = Buffer.concat([field(10, holder), ...extraFields, field(34, realm), field(42, method), ...args.map(arg => field(50, arg))]);
-  const message = field(10, Buffer.concat([field(10, "/vm.m_call"), field(18, body)]));
-  return Buffer.concat([message, field(18, "fee and gas")]);
+  return field(10, Buffer.concat([field(10, "/vm.m_call"), field(18, body)]));
+}
+
+function signedCall(holder, realm, method, args, extraFields = []) {
+  return Buffer.concat([call(holder, realm, method, args, extraFields), field(18, "fee and gas")]);
 }
 
 test("resolves a verified indexed transaction without relying on status", async t => {
@@ -140,4 +143,72 @@ test("resolves supported realm versions exactly", () => {
   assert.deepEqual([1, 2, 3, 4].map(realmForVersion), [REALM, TRANSFER_REALM, RELEASE_REALM, RECOVERY_REALM]);
   assert.deepEqual([REALM, TRANSFER_REALM, RELEASE_REALM, RECOVERY_REALM, RELEASE_REALM + "/other"].map(versionForRealm), [1, 2, 3, 4, undefined]);
   assert.equal(isSlotSwitchRealm(RELEASE_REALM + "/other"), false);
+});
+
+test("anchors an acknowledged or recovered setup batch to the exact ordered, complete signed calls", async t => {
+  const calls = [
+    { method: "Enroll", args: ["7", "g1" + "c".repeat(38), "Team A"] },
+    { method: "Enroll", args: ["7", "g1" + "d".repeat(38), "Team B"] },
+  ];
+  const intent = { start: 100, account, action: "Team enrollment batch", realm: RECOVERY_REALM, clinic: 7, calls };
+  const fee = field(18, "fee and gas");
+  const [first, second] = calls.map(entry => call(account, RECOVERY_REALM, entry.method, entry.args));
+  let raw = Buffer.concat([first, second, fee]);
+  let delivery = delivered;
+  mockRPC(t, (method, params) => {
+    assert.equal(method, "tx");
+    assert.equal(params.get("hash"), "0x" + hashOf(raw));
+    return { result: { height: 102, tx: raw.toString("base64"), tx_result: delivery } };
+  });
+  const find = (kind = "candidate") => findResult({ ...intent, [kind]: hashOf(raw) });
+  assert.deepEqual((await find()).result?.ref, { height: 102, hash: hashOf(raw) });
+  assert.equal((await find("hash")).result?.ref.height, 102);
+
+  raw = Buffer.concat([second, first, fee]);
+  assert.equal((await find("hash")).mismatch, true);
+  raw = Buffer.concat([first, fee]);
+  assert.equal((await find()).mismatch, true);
+  raw = Buffer.concat([first, second, fee, first]);
+  assert.equal((await find()).mismatch, true);
+  raw = Buffer.concat([first, second, first, fee]);
+  assert.equal((await find()).mismatch, true);
+  raw = Buffer.concat([first, call("g1" + "y".repeat(38), RECOVERY_REALM, calls[1].method, calls[1].args), fee]);
+  assert.equal((await find()).mismatch, true);
+  raw = Buffer.concat([first, call(account, RECOVERY_REALM, calls[1].method, calls[1].args, [field(18, "1ugnot")]), fee]);
+  assert.equal((await find()).mismatch, true);
+
+  raw = Buffer.concat([first, call(account, RECOVERY_REALM, calls[1].method, calls[1].args, [field(26, "1000000ugnot")]), fee]);
+  delivery = { ResponseBase: { Error: { "@type": "/vm.ExecutionError" }, Log: "panic: duplicate alias" } };
+  assert.equal((await find()).result?.error, "That member or alias is already registered.");
+});
+
+test("recovers the exact committed setup batch without an Adena callback or hash", async t => {
+  const calls = [
+    { method: "Issue", args: ["7", "2", "1795770060"] },
+    { method: "Issue", args: ["7", "3", "1795770960"] },
+  ];
+  const intent = { start: 100, account, action: "Appointment batch", realm: RECOVERY_REALM, clinic: 7, calls };
+  const [first, second] = calls.map(entry => call(account, RECOVERY_REALM, entry.method, entry.args));
+  const fee = field(18, "fee and gas");
+  const incomplete = Buffer.concat([first, fee]);
+  const signed = Buffer.concat([first, second, fee]);
+  const searched = [];
+  mockRPC(t, (method, params) => {
+    if (method === "status") return { result: chainTip(113) };
+    const height = Number(params.get("height"));
+    if (method === "block_results") {
+      assert.equal(height, 108);
+      return { result: { results: { deliver_tx: [null, delivered] } } };
+    }
+    assert.equal(method, "block");
+    searched.push(height);
+    const txs = height === 108 ? [incomplete, signed] : [incomplete];
+    return { result: { block: { header: { height, chain_id: NETWORK }, data: { txs: txs.map(raw => raw.toString("base64")) } } } };
+  });
+  const beforeMatch = await findResult(intent);
+  assert.equal(beforeMatch.result, undefined);
+  assert.deepEqual(searched, [100, 101, 102, 103, 104, 105]);
+  assert.equal(beforeMatch.progress.nextHeight, 106);
+  const recovered = await findResult({ ...intent, ...beforeMatch.progress });
+  assert.deepEqual(recovered.result?.ref, { height: 108, hash: hashOf(signed) });
 });

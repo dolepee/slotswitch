@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { NETWORK, REALM, RECOVERY_REALM, RELEASE_REALM, findResult, readClinic, readProposal, readReceipt, readRoster, readTip, rpc } from "../src/chain.ts";
 import { findRecoveryPlan } from "../src/recovery.ts";
+import { recoveryApprovalHistory } from "../src/recoveryApprovalHistory.ts";
 import { readTransfer, readTransferReceipt } from "../src/transferChain.ts";
 
 const fixture = JSON.parse(await readFile(new URL("../public/recovery-example.json", import.meta.url), "utf8"));
@@ -127,7 +128,7 @@ if (crossClinicRefusal) {
 }
 
 if (duringClinic) {
-  const { clinic: id, proposal: proposalID, opened, middleApprovals, finalSigner, unchanged, calendarRefusal } = duringClinic;
+  const { clinic: id, proposal: proposalID, opened, middleApprovals, earlyRefusal, finalSigner, unchanged, calendarRefusal } = duringClinic;
   const [current, exact, receipt, roster, { block }] = await Promise.all([
     readClinic(id, RECOVERY_REALM), readProposal(id, proposalID, RECOVERY_REALM),
     readReceipt(id, proposalID, RECOVERY_REALM), readRoster(id, RECOVERY_REALM), rpc("block", { height: opened.height }),
@@ -137,6 +138,7 @@ if (duringClinic) {
   assert.equal(Number(block.header.height), opened.height);
   assert.ok(current.start <= openedAt && openedAt <= receipt.time && receipt.time < current.cutoff);
   assert.deepEqual([exact.state, exact.moves.length, receipt.height], ["settled", 4, duringClinic.height]);
+  assert.equal(recoveryApprovalHistory(fixture, RECOVERY_REALM, exact, receipt)?.length, 5);
   assert.ok(exact.moves.every(move => move.approved));
   assert.ok(exact.moves.some(move => move.holder === finalSigner));
   assert.deepEqual(receipt.before, exact.moves.map(move => move.gives));
@@ -147,6 +149,8 @@ if (duringClinic) {
   const proposed = await verifiedCall(opened, receipt.before[0].holder, "ProposeCycle", argumentsForCycle, RECOVERY_REALM);
   assert.equal(proposed.error, undefined);
   assert.equal(proposed.returnID, proposalID);
+  const rejected = await verifiedCall(earlyRefusal, earlyRefusal.signer, "ApproveAndSettle", [id, proposalID], RECOVERY_REALM);
+  assert.match(rejected.error, /^Another team’s approval is still missing\./);
   assert.deepEqual(new Set([receipt.before[0].holder, ...middleApprovals.map(item => item.signer), finalSigner]),
     new Set(exact.moves.map(move => move.holder)));
   assert.equal(middleApprovals.length, 2);
@@ -169,4 +173,4 @@ if (duringClinic) {
 
 console.log(`Onyx recovery example verified: ${roster.length} initial Issue calls, 8 of 9 matched versus 4 of 9 with pairs, ` +
   `${settlements.length} settlements, ${refusals.length} expected refusals, ${crossClinicSettlements.length} V3 receipts` +
-  `${duringClinic ? ", one V4 four-team rotation after opening" : ""}.`);
+  `${duringClinic ? ", one V4 four-team rotation after opening and its rejected early settlement" : ""}.`);

@@ -215,6 +215,7 @@ export async function readTip(): Promise<Tip> {
 }
 
 export interface TxRef { height: number; hash: string }
+export type IntendedCall = { method: string; args: string[] };
 export interface PendingTx {
   hash?: string;
   candidate?: string;
@@ -229,6 +230,7 @@ export interface PendingTx {
   realm?: string;
   method?: string;
   args?: string[];
+  calls?: IntendedCall[];
   creation?: "clinic" | "proposal" | "transfer";
 }
 export const blockLink = (height: number) => `${RPC}/block?height=${height}`;
@@ -302,24 +304,37 @@ function readLengthField(bytes: Uint8Array, offset: number, field: number) {
   }
 }
 
-// The signed SDK transaction begins with one MsgCall using the same Amino
-// encoding as the public fixture verifier. A wallet-edited storage cap can be
-// present, while attached funds and additional messages change the request.
+// Check the ordered Amino messages in a committed transaction. The wallet
+// can edit a storage ceiling, while the caller, arguments and zero send stay fixed.
 function matchesIntent(raw: Uint8Array, pending: PendingTx, height: number) {
-  if (!pending.method || !pending.args || !pending.realm || height < pending.start) return false;
-  const message = readLengthField(raw, 0, 1);
-  const typeName = message && readLengthField(raw, message.start, 1);
-  const body = typeName && readLengthField(raw, typeName.end, 2);
-  const caller = body && readLengthField(raw, body.start, 1);
-  if (!caller) return false;
-  const cap = readLengthField(raw, caller.end, 3);
-  const capBytes = cap ? raw.subarray(cap.start, cap.end) : undefined;
-  if (capBytes && !/^(?:0|[1-9]\d*)ugnot$/.test(new TextDecoder().decode(capBytes))) return false;
-  const call = joinFields([wireField(1, pending.account), ...(capBytes ? [wireField(3, capBytes)] : []), wireField(4, pending.realm),
-    wireField(5, pending.method), ...pending.args.map(arg => wireField(6, arg))]);
-  const onlyMessage = wireField(1, joinFields([wireField(1, "/vm.m_call"), wireField(2, call)]));
-  return raw.length > onlyMessage.length && raw[onlyMessage.length] !== 10 &&
-    onlyMessage.every((byte, index) => raw[index] === byte);
+  const calls = pending.calls ?? (pending.method && pending.args ? [{ method: pending.method, args: pending.args }] : []);
+  if (!calls.length || !pending.realm || height < pending.start) return false;
+  let offset = 0;
+  for (const { method, args } of calls) {
+    const message = readLengthField(raw, offset, 1);
+    const typeName = message && readLengthField(raw, message.start, 1);
+    const body = typeName && readLengthField(raw, typeName.end, 2);
+    const caller = body && readLengthField(raw, body.start, 1);
+    if (!message || !caller) return false;
+    const cap = readLengthField(raw, caller.end, 3);
+    const capBytes = cap ? raw.subarray(cap.start, cap.end) : undefined;
+    if (capBytes && !/^(?:0|[1-9]\d*)ugnot$/.test(new TextDecoder().decode(capBytes))) return false;
+    const call = joinFields([wireField(1, pending.account), ...(capBytes ? [wireField(3, capBytes)] : []),
+      wireField(4, pending.realm), wireField(5, method), ...args.map(arg => wireField(6, arg))]);
+    const expected = wireField(1, joinFields([wireField(1, "/vm.m_call"), wireField(2, call)]));
+    if (message.end !== offset + expected.length || !expected.every((byte, index) => raw[offset + index] === byte)) return false;
+    offset = message.end;
+  }
+  if (offset >= raw.length) return false;
+  // Only fee, signatures and memo may follow the message list.
+  while (offset < raw.length) {
+    const tag = raw[offset];
+    if (tag !== 18 && tag !== 26 && tag !== 34) return false;
+    const field = readLengthField(raw, offset, tag >> 3);
+    if (!field) return false;
+    offset = field.end;
+  }
+  return true;
 }
 
 export async function findResult(pending: PendingTx): Promise<Search> {
@@ -327,22 +342,24 @@ export async function findResult(pending: PendingTx): Promise<Search> {
     hintChecked: pending.hintChecked, nextHeight: pending.nextHeight, locatedHeight: pending.locatedHeight,
   };
   const hash = pending.hash ?? pending.candidate ?? "";
-  if (!hash) return { progress };
+  if (!hash && !pending.calls) return { progress };
 
-  function useResult(height: number, bytes: Uint8Array, delivery: Delivery): Search {
-    if (!pending.hash && !matchesIntent(bytes, pending, height)) return { progress, mismatch: true };
-    return { progress, result: interpret({ height, hash }, delivery) };
+  function useResult(height: number, bytes: Uint8Array, delivery: Delivery, foundHash = hash): Search {
+    if ((!pending.hash || pending.calls) && !matchesIntent(bytes, pending, height)) return { progress, mismatch: true };
+    return { progress, result: interpret({ height, hash: foundHash }, delivery) };
   }
 
   // An indexed hash can confirm independently of the status endpoint.
-  try {
-    const indexed = await rpc<{ height: string; tx: string; tx_result: Delivery }>("tx", { hash: "0x" + hash });
-    const height = Number(indexed.height);
-    const bytes = bytesFromBase64(indexed.tx);
-    if (Number.isSafeInteger(height) && height > 0 && await hashTx(bytes) === hash) {
-      return useResult(height, bytes, indexed.tx_result);
-    }
-  } catch { /* Use the authenticated hash in committed block data if indexing is unavailable. */ }
+  if (hash) {
+    try {
+      const indexed = await rpc<{ height: string; tx: string; tx_result: Delivery }>("tx", { hash: "0x" + hash });
+      const height = Number(indexed.height);
+      const bytes = bytesFromBase64(indexed.tx);
+      if (Number.isSafeInteger(height) && height > 0 && await hashTx(bytes) === hash) {
+        return useResult(height, bytes, indexed.tx_result);
+      }
+    } catch { /* Use the authenticated hash in committed block data if indexing is unavailable. */ }
+  }
 
   async function inspectBlock(height: number) {
     const { block } = await rpc<{
@@ -352,12 +369,12 @@ export async function findResult(pending: PendingTx): Promise<Search> {
       throw new ChainError("Onyx returned a different block.");
     }
     const bytes = (block.data.txs ?? []).map(bytesFromBase64);
-    const hashes = await Promise.all(bytes.map(hashTx));
-    const index = hashes.indexOf(hash);
+    const index = hash ? (await Promise.all(bytes.map(hashTx))).indexOf(hash) :
+      bytes.findIndex(raw => matchesIntent(raw, pending, height));
     if (index < 0) return;
     progress.locatedHeight = height;
     const { results } = await rpc<{ results: { deliver_tx: Delivery[] } }>("block_results", { height });
-    return useResult(height, bytes[index], results.deliver_tx[index]);
+    return useResult(height, bytes[index], results.deliver_tx[index], hash || await hashTx(bytes[index]));
   }
 
   const hinted = pending.locatedHeight ?? (!pending.hintChecked ? pending.hint : undefined);

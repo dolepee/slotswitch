@@ -7,10 +7,13 @@ import { findRecoveryPlan } from "./recovery.ts";
 import type { RecoveryPreference } from "./recovery.ts";
 import { answerKey, handoffChanges, isBookingRef, isCurrent, isPreference, makeHandoff, maxHandoffBytes, mergeHandoff, readHandoff, refFor, reviewHandoff } from "./Recovery.handoff.ts";
 import type { AvailabilityHandoff, BookingRef, SavedAvailability } from "./Recovery.handoff.ts";
+import { readStatusLink } from "./Recovery.status.ts";
+import { ShareLink } from "./Recovery.ShareLink.tsx";
+import { RecoveryStatus } from "./RecoveryStatus.tsx";
 import type { Wallet } from "./wallet.ts";
 import "./recovery.css";
 
-type RecoveryLink = { request: BookingRef } | { response: RecoveryPreference } | { plan: BookingRef[] };
+type RecoveryLink = { request: BookingRef } | { response: RecoveryPreference } | { plan: BookingRef[] } | { status: number[] };
 type RecoveryData = { clinic: Clinic; roster: Reservation[]; chainTime: number; realm: string; conflicts?: ReadonlySet<string> };
 
 const plannerHref = (clinic: number, realm: string) => clinicHref(clinic, realm) + "/recovery";
@@ -29,7 +32,12 @@ function readLink(clinic: number, realm: string): RecoveryLink | null | undefine
     if (fields.size !== 1) return null;
     const [key, raw] = [...fields][0];
     if (raw.length > 1024) return null;
-    const { clinicId, payload, realm: linkRealm = REALM } = JSON.parse(raw);
+    const value = JSON.parse(raw);
+    if (key === "status") {
+      const ids = readStatusLink(value, clinic, realm);
+      return ids ? { status: ids } : null;
+    }
+    const { clinicId, payload, realm: linkRealm = REALM } = value;
     if (clinicId !== clinic || linkRealm !== realm) return null;
     if (key === "request" && isBookingRef(payload)) return { request: payload };
     if (key === "response" && isPreference(payload)) return { response: payload };
@@ -75,8 +83,8 @@ function overlappingMoves(data: RecoveryData, slots: Reservation[]) {
   return slots.filter((slot, index) => hasConflict(data, slot, slots[(index + 1) % slots.length]));
 }
 
-async function readSchedule(id: number, realm: string): Promise<RecoveryData> {
-  if (realm === RECOVERY_REALM) {
+async function readSchedule(id: number, realm: string, useCalendars = true): Promise<RecoveryData> {
+  if (realm === RECOVERY_REALM && useCalendars) {
     try {
       const { clinic, roster, chainTime, conflicts } = await readRecoverySchedule(id, realm);
       return { clinic, roster, chainTime, realm,
@@ -86,21 +94,6 @@ async function readSchedule(id: number, realm: string): Promise<RecoveryData> {
   const [clinic, roster, tip] = await Promise.all([readClinic(id, realm), readRoster(id, realm), readTip()]);
   if (clinic.id !== id) throw new Error("Onyx could not find this clinic.");
   return { clinic, roster, realm, chainTime: tip.time };
-}
-
-function ShareLink({ value, label }: { value: string; label: string }) {
-  const [feedback, setFeedback] = useState("");
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setFeedback("Link copied.");
-    } catch { setFeedback("Select the link below to copy it."); }
-  }
-  return <div className="recovery-share">
-    <button className="button secondary" type="button" onClick={copy}>{label}</button>
-    {feedback && <p className="caption" role="status">{feedback}</p>}
-    <label>Shareable link<input aria-label={label + " address"} readOnly value={value} onFocus={event => event.currentTarget.select()} /></label>
-  </div>;
 }
 
 function AvailabilityForm({ slot, data, initial, onSave }: {
@@ -507,8 +500,11 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead }: {
               <p className="muted">One of the teams listed above can create the proposal.</p>}
       </div>
     </> : !isMatchingProposal && <p className="muted">Ask your organizer to rerun the plan with the current roster.</p>}
-    {isMatchingProposal && proposalId !== undefined && <a className="button primary" href={proposalHref(clinic.id, proposalId, realm)}
-      onClick={wallet.clearCreation}>Open confirmed proposal</a>}
+    {isMatchingProposal && proposalId !== undefined && <>
+      <a className="button primary" href={proposalHref(clinic.id, proposalId, realm)} onClick={wallet.clearCreation}>Open confirmed proposal</a>
+      {realm === RECOVERY_REALM && <ShareLink label="Copy confirmed proposal link"
+        value={new URL(proposalHref(clinic.id, proposalId, realm), location.origin).href} />}
+    </>}
     {notice && <p className="notice" role="status">{notice}</p>}
   </section>;
 }
@@ -520,19 +516,22 @@ export function Recovery({ id, refresh, wallet, realm = REALM, readOnly = false 
   const [error, setError] = useState("");
   const [checkAgain, setCheckAgain] = useState(0);
   const [link, setLink] = useState(() => readLink(id, realm));
+  const sharedIds = link && "status" in link ? link.status : undefined;
+  const showStatus = Boolean(sharedIds);
+  const invalidLink = link === null;
   useEffect(() => {
     const updateLink = () => setLink(readLink(id, realm));
     window.addEventListener("hashchange", updateLink);
     return () => window.removeEventListener("hashchange", updateLink);
   }, [id, realm]);
   useEffect(() => {
-    if (readOnly) return;
+    if (invalidLink || (readOnly && !showStatus)) return;
     let active = true;
     let sequence = 0;
     async function read() {
       const request = ++sequence;
       try {
-        const snapshot = await readSchedule(id, realm);
+        const snapshot = await readSchedule(id, realm, !showStatus);
         if (active && sequence === request) { setData(snapshot); setError(""); }
       } catch (reason) {
         if (active && sequence === request) setError(reason instanceof Error ? reason.message : "Onyx could not load the clinic.");
@@ -541,17 +540,19 @@ export function Recovery({ id, refresh, wallet, realm = REALM, readOnly = false 
     void read();
     const poll = window.setInterval(read, 15000);
     return () => { active = false; window.clearInterval(poll); };
-  }, [id, refresh, realm, readOnly, checkAgain]);
+  }, [id, refresh, realm, readOnly, checkAgain, showStatus, invalidLink]);
 
-  const title = link && "request" in link ? "Share your availability" : link && "plan" in link ? "Suggested exchange" : "Recover the schedule";
-  const clearanceUnavailable = realm === RECOVERY_REALM && data && !error && !calendarChecked(data) && data.chainTime < data.clinic.cutoff;
+  const title = showStatus ? "Recovery status" : link && "request" in link ? "Share your availability" :
+    link && "plan" in link ? "Suggested exchange" : "Recover the schedule";
+  const clearanceUnavailable = !showStatus && realm === RECOVERY_REALM && data && !error && !calendarChecked(data) && data.chainTime < data.clinic.cutoff;
   return <div className="recovery">
     <header className="page-head recovery-head">
       <div><a className="recovery-breadcrumb" href={clinicHref(id, realm)}>← {clinicLabel(id, realm)}</a><h1>{title}</h1>
         {!link && <p className="muted">{realm === RECOVERY_REALM ?
           "Find swaps and rotations for two to four teams with upcoming appointments, even after the clinic starts." :
           "Find a set of exchanges that gives the most teams an appointment they can attend."}</p>}</div>
-      <a href={clinicHref(id, realm)} className="button secondary">Confirmed roster</a>
+      <a href={showStatus ? plannerHref(id, realm) : clinicHref(id, realm)} className="button secondary">
+        {showStatus ? "Recovery planner" : "Confirmed roster"}</a>
     </header>
     {error && <p className="notice" role="status">{error}{data && " Showing the last confirmed roster. Actions pause until Onyx responds."}</p>}
     {clearanceUnavailable && <div className="notice recovery-calendar-status">
@@ -559,15 +560,19 @@ export function Recovery({ id, refresh, wallet, realm = REALM, readOnly = false 
         "You can record availability while Onyx reconnects."}</span>
       <button type="button" className="button secondary" onClick={() => setCheckAgain(previous => previous + 1)}>Retry calendar checks</button>
     </div>}
-    {readOnly ? <section className="panel narrow"><h2>Recovery for this clinic has ended</h2>
+    {showStatus ? data ? <RecoveryStatus key={location.hash} clinic={data.clinic} realm={realm} roster={data.roster}
+      hasFreshRead={!error} refresh={refresh} sharedIds={sharedIds} /> : !error && <p className="panel muted" role="status">Reading the clinic roster on Onyx.</p> :
+      readOnly ? <section className="panel narrow"><h2>Recovery for this clinic has ended</h2>
       <p className="muted">The clinic roster and its exchange receipts are still available.</p>
       <a className="button secondary" href="/example">Try the recovery example</a></section> :
-      link === null ? <section className="panel narrow"><h2>That recovery link is incomplete</h2>
+      invalidLink ? <section className="panel narrow"><h2>That recovery link is incomplete</h2>
       <a href={plannerHref(id, realm)}>Open the clinic recovery planner</a></section> :
       !data ? !error && <p className="panel muted" role="status">Reading the clinic roster on Onyx.</p> :
         link && "plan" in link ? <RecoveryExchange key={location.hash} data={data} plan={link.plan} wallet={wallet} hasFreshRead={!error} /> :
           link && "request" in link ? <RecoveryRequest key={location.hash} data={data} request={link.request} hasFreshRead={!error} /> :
             <RecoveryPlanner key={link && "response" in link ? location.hash : "planner"} data={data} hasFreshRead={!error}
               response={link && "response" in link ? link.response : undefined} />}
+    {data && !readOnly && !invalidLink && realm === RECOVERY_REALM && (!link || "response" in link) &&
+      <RecoveryStatus clinic={data.clinic} realm={realm} roster={data.roster} hasFreshRead={!error} refresh={refresh} />}
   </div>;
 }

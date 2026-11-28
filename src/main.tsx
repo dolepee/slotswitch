@@ -91,8 +91,8 @@ function WalletStatus({ wallet, creationLink }: { wallet: Wallet; creationLink?:
       {creation.kind === "clinic" ? `Open clinic #${creation.id}` :
         creation.kind === "transfer" ? `Review transfer #${creation.id}` : `Review and share proposal #${creation.id}`}
     </a>}
-    {pending && hash && <button className="button secondary" type="button" disabled={wallet.busy}
-      onClick={wallet.refreshPending}>Check confirmation</button>}
+    {pending && (hash || pending.calls) && <button className="button secondary" type="button" disabled={wallet.busy}
+      onClick={wallet.refreshPending}>{hash ? "Check confirmation" : "Find batch on Onyx"}</button>}
     {pending && !pending.hash && !wallet.busy && <form className="wallet-reconcile" onSubmit={event => {
       event.preventDefault();
       void wallet.reconcilePending(hashInput.trim());
@@ -100,6 +100,11 @@ function WalletStatus({ wallet, creationLink }: { wallet: Wallet; creationLink?:
       <label>Hash from Adena<input value={hashInput} onChange={event => setHashInput(event.target.value)} required autoComplete="off" /></label>
       <button className="button secondary">Verify transaction</button>
     </form>}
+    {pending?.calls && !wallet.busy && <details className="wallet-retry">
+      <summary>Check before retrying setup</summary>
+      <p className="caption">Check Adena’s activity first. If a transaction is still pending, use the confirmation check above. Refreshing the roster lets you review any remaining rows before you sign again.</p>
+      <button className="button secondary" type="button" onClick={wallet.reviewSetupForRetry}>Refresh roster and allow retry</button>
+    </details>}
   </div>;
 }
 
@@ -114,7 +119,7 @@ function App() {
     isTransfer ? TRANSFER_REALM : create ? currentRealm : REALM;
   const connectedWallet = useWallet(() => setRefresh(previous => previous + 1), realm);
   const archive = v3Enabled && realm !== currentRealm;
-  const wallet = archive ? { ...connectedWallet, ready: false, send: async () => undefined } : connectedWallet;
+  const wallet = archive ? { ...connectedWallet, ready: false, send: async () => undefined, sendBatch: async () => undefined } : connectedWallet;
   const clinic = safeId(route[1]);
   const proposal = safeId(route[3]);
   const isClinic = route[0] === "clinic" && clinic && (route.length === 2 || (route.length === 4 && route[2] === "proposal" && proposal));

@@ -3,8 +3,10 @@ import type { FormEvent, ReactNode } from "react";
 import { NETWORK, REALM, RECOVERY_REALM, TRANSFER_REALM, blockLink, deadlineTime, evaluate, hasBookingCalendars, localTime, parseReservation, readClinic, readProposal, readReceipt, readRecoverySchedule, readRoster, readTip, shortAddress } from "./chain.ts";
 import type { Clinic, Proposal, Receipt, Reservation } from "./chain.ts";
 import { clinicHref, clinicLabel, proposalHref, transferRoot } from "./routes.ts";
+import { ReceiptApprovals } from "./ReceiptApprovals.tsx";
 import { addressPattern, lastProposal, proposalStoragePrefix } from "./wallet.ts";
 import type { Wallet } from "./wallet.ts";
+import { BulkSetup } from "./BulkSetup.tsx";
 
 type PendingMember = { id: number; address: string; alias: string; proposer: string };
 type ClinicData = {
@@ -183,14 +185,17 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
     {error && <p className="notice" role="status">{error} Showing the last confirmed view.</p>}
     {proposal ? <div className="clinic-grid">
       <ProposalPanel proposal={proposal} clinic={clinic} roster={roster} wallet={wallet} hasFreshRead={!error} readOnly={readOnly} realm={realm} />
-      <div>{receipt ? <ReceiptPanel receipt={receipt} footer={realm === RECOVERY_REALM ? <>
-        {receipt.time >= clinic.start && <p className="caption">Settled after the clinic opened. Every affected appointment was still ahead.</p>}
-        <div className="button-row">
-          <a className="button secondary" href={clinicHref(id, realm) + "?desk=a"}>Desk A roster</a>
-          <a className="button secondary" href={clinicHref(id, realm) + "?desk=b"}>Desk B roster</a>
-        </div>
-        <a href={blockLink(receipt.height)}>Onyx block {receipt.height.toLocaleString()} ↗</a>
-      </> : undefined} /> : !readOnly && <Booking booking={myBooking} wallet={wallet} clinic={clinic}
+      <div>{receipt ? <>
+        <ReceiptPanel receipt={receipt} footer={realm === RECOVERY_REALM ? <>
+          {receipt.time >= clinic.start && <p className="caption">Settled after the clinic opened. Every affected appointment was still ahead.</p>}
+          <div className="button-row">
+            <a className="button secondary" href={clinicHref(id, realm) + "?desk=a"}>Desk A roster</a>
+            <a className="button secondary" href={clinicHref(id, realm) + "?desk=b"}>Desk B roster</a>
+          </div>
+          <a href={blockLink(receipt.height)}>Onyx block {receipt.height.toLocaleString()} ↗</a>
+        </> : undefined} />
+        <ReceiptApprovals realm={realm} proposal={proposal} receipt={receipt} />
+      </> : !readOnly && <Booking booking={myBooking} wallet={wallet} clinic={clinic}
         showConnect={proposal.state !== "open"} />}</div>
     </div> : <div className={`clinic-grid${teamFirst ? " clinic-team-view" : ""}`}>
       {teamFirst && teamActions}
@@ -421,6 +426,9 @@ function DeskPanel({ clinic, roster, wallet, realm, chainTime, hasFreshRead, pen
   }
   return <section className="panel desk">
     <p className="kicker">{isFirst ? "DESK A" : "DESK B"}</p><h2>Desk controls</h2>
+    {realm === RECOVERY_REALM && ((!clinic.accepted && isFirst && chainTime < clinic.cutoff) || (clinic.accepted && !ended)) &&
+      <BulkSetup key={`${realm}:${clinic.id}`} clinic={clinic} roster={roster} chainTime={chainTime}
+        realm={realm} wallet={wallet} hasFreshRead={hasFreshRead} />}
     {((!clinic.accepted && isFirst && chainTime < clinic.cutoff) || (current && clinic.accepted && !ended)) &&
       <form className="form" onSubmit={enroll}>
       {clinic.accepted && <p className="muted">The other desk approves each new enrollment.</p>}

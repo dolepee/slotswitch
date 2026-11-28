@@ -121,6 +121,9 @@ small { font-size: .76rem; }
 .wallet-status-copy a { overflow-wrap: anywhere; }
 .wallet-reconcile { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; flex: 1 1 100%; }
 .wallet-reconcile label { flex: 1 1 205px; min-width: 0; }
+.wallet-retry { flex: 1 1 100%; }
+.wallet-retry summary { cursor: pointer; width: fit-content; }
+.wallet-retry p { max-width: 60ch; margin: 8px 0 10px; }
 .page-head { display: flex; gap: 22px; justify-content: space-between; align-items: end; margin: 4px 0 28px; }
 .page-head h1 { margin: 10px 0 8px; }
 .clinic-grid, .replay-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); align-items: start; gap: 20px; }
@@ -188,6 +191,13 @@ input[type=radio] { margin: 0; accent-color: var(--primary); }
 .receipt-rows { margin-block: 13px; }
 .receipt-rows > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
 .receipt-rows > div + div { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.receipt-approvals ol { margin: 14px 0 0; padding-inline-start: 24px; }
+.receipt-approvals li { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 7px; }
+.receipt-approvals li::marker { color: var(--subtle); font-weight: 700; }
+.receipt-approval-step { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 4px 8px; }
+.receipt-approval-step p { margin-top: 3px; font-size: .84rem; color: var(--subtle); }
+.receipt-approvals li a { display: inline-flex; align-items: center; min-height: 44px; font-size: .82rem; }
+.receipt-approval-step .approval-rejected { color: #8a361f; background: #fbe6df; }
 .timeline { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 19px; }
 .timeline button { width: 44px; height: 44px; border-radius: 50%; border: 1px solid #a7b4da; background: #edf1ff; font-weight: 700; color: var(--primary); }
 .timeline button.current { color: var(--paper); background: var(--primary); border-color: var(--primary); }

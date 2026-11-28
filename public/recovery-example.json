@@ -353,6 +353,89 @@
     "calendarRefusal": {
       "height": 1479096,
       "hash": "9490120601D9B2BFE7133DB4F572EC14378C6FCBD05515D99770ACDC4A47A89C"
+    },
+    "realm": "gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotswitch/v4",
+    "settledAt": 1795882397,
+    "before": [
+      {
+        "id": 1,
+        "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+        "holder": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "alias": "Team A",
+        "start": 1795883964,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 2,
+        "issuer": "g10xpmq29xsk7qf8kmzamarcalxu6vkzdgetqm6l",
+        "holder": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+        "alias": "Team B",
+        "start": 1795884864,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 3,
+        "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+        "holder": "g1cxwfnv33s4rz3ggcdl58pyaz0svhr9x9v3l4h3",
+        "alias": "Team C",
+        "start": 1795885764,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 4,
+        "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+        "holder": "g18z5krhfz5l77d3vl3havm6gtnwudsj9rx4s5rm",
+        "alias": "Team D",
+        "start": 1795886664,
+        "revision": 1,
+        "active": true
+      }
+    ],
+    "after": [
+      {
+        "id": 1,
+        "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+        "holder": "g18z5krhfz5l77d3vl3havm6gtnwudsj9rx4s5rm",
+        "alias": "Team D",
+        "start": 1795883964,
+        "revision": 2,
+        "active": true
+      },
+      {
+        "id": 2,
+        "issuer": "g10xpmq29xsk7qf8kmzamarcalxu6vkzdgetqm6l",
+        "holder": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "alias": "Team A",
+        "start": 1795884864,
+        "revision": 2,
+        "active": true
+      },
+      {
+        "id": 3,
+        "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+        "holder": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+        "alias": "Team B",
+        "start": 1795885764,
+        "revision": 2,
+        "active": true
+      },
+      {
+        "id": 4,
+        "issuer": "g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u",
+        "holder": "g1cxwfnv33s4rz3ggcdl58pyaz0svhr9x9v3l4h3",
+        "alias": "Team C",
+        "start": 1795886664,
+        "revision": 2,
+        "active": true
+      }
+    ],
+    "earlyRefusal": {
+      "height": 1479123,
+      "hash": "AF7485629D339E2D8326499D5C27B78E0A50AE51F0868D833793BD7ECD2F9264",
+      "signer": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a"
     }
   }
 }

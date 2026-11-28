@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { RECOVERY_REALM, REALM } from "../src/chain.ts";
+import { proposalIdFromLink, readStatusLink, recoveryStatusHref, statusProposalIds } from "../src/Recovery.status.ts";
+
+const origin = "https://slotswitch.dolepee.com";
+
+test("a recovery status link carries only its version, clinic, realm and proposal ids", () => {
+  const url = new URL(recoveryStatusHref(42, RECOVERY_REALM, [8, 15], origin));
+  assert.equal(url.pathname, "/v4/clinic/42/recovery");
+  assert.equal(url.search, "");
+  const decoded = JSON.parse(new URLSearchParams(url.hash.slice(1)).get("status"));
+  assert.deepEqual(decoded, { version: 1, clinicId: 42, realm: RECOVERY_REALM, payload: [8, 15] });
+  assert.deepEqual(readStatusLink(decoded, 42, RECOVERY_REALM), [8, 15]);
+  assert.equal(readStatusLink(decoded, 43, RECOVERY_REALM), undefined);
+  assert.equal(readStatusLink(decoded, 42, REALM), undefined);
+  assert.equal(readStatusLink({ ...decoded, version: 2 }, 42, RECOVERY_REALM), undefined);
+  assert.equal(readStatusLink({ ...decoded, availability: ["private data"] }, 42, RECOVERY_REALM), undefined);
+});
+
+test("proposal links must resolve to the selected V4 clinic and a safe identifier", () => {
+  assert.equal(proposalIdFromLink(`${origin}/v4/clinic/42/proposal/15`, 42, RECOVERY_REALM, origin), 15);
+  assert.equal(proposalIdFromLink("/v4/clinic/42/proposal/8/", 42, RECOVERY_REALM, origin), 8);
+  for (const url of ["/v3/clinic/42/proposal/8", "/v4/clinic/43/proposal/8", "/v4/clinic/42/recovery#status=8",
+    "/v4/clinic/42/proposal/8?next=9", "/v4/clinic/42/proposal/8%29", "/v4/clinic/42/proposal/9007199254740992",
+    "https://elsewhere.example/v4/clinic/42/proposal/8", "https://user@slotswitch.dolepee.com/v4/clinic/42/proposal/8"] ) {
+    assert.equal(proposalIdFromLink(url, 42, RECOVERY_REALM, origin), undefined, url);
+  }
+});
+
+test("shared proposal lists stay bounded and reject duplicates or malformed ids", () => {
+  assert.equal(statusProposalIds(Array.from({ length: 12 }, (_, i) => i + 1)).length, 12);
+  for (const list of [[0], [-1], [1, 1], [1.3], ["4"], [Number.MAX_SAFE_INTEGER + 1],
+    Array.from({ length: 13 }, (_, i) => i + 1)]) assert.equal(statusProposalIds(list), undefined);
+});

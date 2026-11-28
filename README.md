@@ -5,7 +5,7 @@ SlotSwitch gives two independently operated mentor desks a shared roster. Each d
 ## Try it
 
 - Try the [interactive recovery example](https://slotswitch.dolepee.com/example). Change one team’s availability and compare the same inputs under a coordinator with permission to edit both calendars, two-team swaps alone, and consented swaps and rotations. The original controlled fixture matched eight requests with either the coordinator or swaps and rotations, and four with pairs alone.
-- Open the [public V4 four-team receipt](https://slotswitch.dolepee.com/v4/clinic/1/proposal/1). The exchange settled after the clinic opened. Both desk links show the updated bookings, plus Team E’s unchanged appointment at its original desk.
+- Open the [public V4 four-team receipt](https://slotswitch.dolepee.com/v4/clinic/1/proposal/1). It links the committed approval sequence, an attempted settlement that Onyx refused, and the final settlement after the clinic opened. Team E’s appointment stayed in place.
 - Paste the clinic link from a desk to see its confirmed roster. If you only have a number, select the clinic version shown by the desk. For signing, use [Adena](https://adena.app/) on Onyx `onyx-1` and an account enrolled by a desk.
 - Follow **View on Gno** for the realm view. Its Actions tab exposes the contract methods directly.
 
@@ -17,6 +17,8 @@ SlotSwitch gives two independently operated mentor desks a shared roster. Each d
 4. The remaining holders approve the proposal. V4 lets the final holder approve and settle together. Separate approval and settlement remain available, and a holder can withdraw approval before settlement.
 5. Both desks use the updated roster. A settlement receipt preserves the previous holders, new holders, time, and block.
 
+For a V4 clinic, open **Import roster** in Desk A’s draft. Paste or load a CSV with `alias,address` columns. Include `desk,start` columns to reuse the sheet after both desks accept the draft. Use `A` or `B` for the desk and `YYYY-MM-DD HH:MM` in WAT for the start time. Review the marked batch before signing. After acceptance, each desk opens **Import appointments** to issue its own marked rows. The app rereads the confirmed roster before submitting a batch and leaves out rows that already match. Manual entry is available for individual changes.
+
 The realm rejects a proposal after its cutoff or if an affected booking has changed. Cutoffs use Onyx’s committed block time. V4 lets desks set a cutoff during the clinic and move only future appointments. Desks cancel only their own future appointments and sign the exact roster revision they reviewed. Canceled appointments remain readable in history and free an active appointment slot. Appointments retain their issuer and scheduled time when exchanged. Wallet addresses, aliases and bookings are public. Share meeting links separately.
 
 ## Recover a clinic schedule
@@ -24,6 +26,8 @@ The realm rejects a proposal after its cutoff or if an affected booking has chan
 Open **Recover schedule** from a confirmed clinic. Record which appointments each team can attend, or send an availability request and review the replies. Planning is saved in the organizer’s browser. V4 lets a desk export a handoff file and the receiving desk review and add its answers. Existing answers require explicit replacement. Availability replies and handoff files are unsigned, and anyone with a copy can read the selected times. Each team still reviews and approves its exact move on Onyx.
 
 The V4 planner finds disjoint exchanges of two to four teams across up to 12 eligible bookings. It checks the proposed times against confirmed SlotSwitch bookings on the same realm, maximizes requests matched, and moves as few flexible teams as possible. It labels a calendar-read outage and pauses calculated results and sharing until checks return. The example preserves the original two- and three-team comparison. Review and settle each exchange separately.
+
+Both desks can share a recovery status link that follows the selected Onyx proposals and shows the current desk rosters. The link carries the clinic and proposal numbers. Availability travels separately through the handoff file or reply link.
 
 ## Transfer between clinics
 
@@ -36,7 +40,7 @@ V3 checks for overlapping 15-minute appointments across clinics for each issuing
 
 ## Source and local development
 
-The React and TypeScript frontend uses the injected Adena provider to sign and Onyx RPC to read confirmed state. Pending requests survive a reload of the same tab. If the wallet response is interrupted, the recovery form can check a hash from Adena against the exact signed call. The project’s realms are in `realm/`, `realm-v2/`, `realm-v3/`, and `realm-v4/`.
+The React and TypeScript frontend uses the injected Adena provider to sign and Onyx RPC to read confirmed state. Pending requests survive a reload of the same tab. If the wallet response is interrupted, the recovery form checks a hash from Adena against the exact signed call or ordered batch. The project’s realms are in `realm/`, `realm-v2/`, `realm-v3/`, and `realm-v4/`.
 
 ```sh
 npm ci
