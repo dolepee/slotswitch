@@ -181,7 +181,7 @@ async function requestRead<T>(url: string, signal: AbortSignal): Promise<T> {
   return reply.result;
 }
 
-async function rpc<T>(method: RpcReadMethod, params: Record<string, string | number> = {}): Promise<T> {
+export async function rpc<T>(method: RpcReadMethod, params: Record<string, string | number> = {}): Promise<T> {
   const query = new URLSearchParams(Object.entries(params).map(([key, value]) => [key, String(value)]));
   const path = `/${method}${query.size ? `?${query}` : ""}`;
   try {

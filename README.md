@@ -44,16 +44,19 @@ V3 checks for overlapping 15-minute appointments across clinics for each issuing
 
 The React and TypeScript frontend uses the injected Adena provider to sign and Onyx RPC to read confirmed state. Pending requests survive a reload of the same tab. If Adena’s response is interrupted, SlotSwitch checks committed blocks for the exact call or ordered batch. It can also verify a hash from Adena activity. The project’s realms are in `realm/`, `realm-v2/`, `realm-v3/`, and `realm-v4/`.
 
+Use Node.js 22.18 or later. The commands below select the V4 realm used by the live app.
+
 ```sh
 npm ci
 npm test
-npm run build
-npm run dev
+VITE_SLOTSWITCH_V4=true npm run build
+VITE_SLOTSWITCH_V4=true npm run dev
 ```
 
-For a local signed integration run, use the [Gno v1.8.0-rc.1 release](https://github.com/gnolang/gno/releases/tag/v1.8.0-rc.1) and the source tree at commit `fc79041f4cd1a7b3ed4b316dc5ac14162eb78730`. Put `gnokey` and `gnodev` on the path, or point `SLOTSWITCH_GNOKEY` and `SLOTSWITCH_GNODEV` at release binaries. Use an absolute source path for `GNOROOT`.
+For a local signed integration run, use the [Gno v1.8.0-rc.1 release](https://github.com/gnolang/gno/releases/tag/v1.8.0-rc.1) and the source tree at commit `fc79041f4cd1a7b3ed4b316dc5ac14162eb78730`. Put `gnokey` and `gnodev` on the path, or point `SLOTSWITCH_GNOKEY` and `SLOTSWITCH_GNODEV` at release binaries. Replace the example `GNOROOT` path with the absolute path to that source checkout.
 
 ```sh
+export GNOROOT=/absolute/path/to/gno
 (cd realm && gno test -root-dir "$GNOROOT" .)
 (cd realm-v2 && gno test -root-dir "$GNOROOT" .)
 (cd realm-v3 && gno test -root-dir "$GNOROOT" .)
@@ -65,7 +68,7 @@ The signed harness runs a loopback Gno node and creates disposable accounts. Its
 
 ## Deployment
 
-Build with `npm run build` and upload `dist/` to Cloudflare Pages. `public/_redirects` serves direct links. Set `VITE_SLOTSWITCH_V4=true` when the V4 realm is active and verified, or `VITE_SLOTSWITCH_V3=true` to default to V3. The app preserves the earlier versions’ roster and receipt URLs.
+Build with `VITE_SLOTSWITCH_V4=true npm run build` and upload `dist/` to Cloudflare Pages. `public/_redirects` serves direct links. The app preserves the earlier versions’ roster and receipt URLs.
 
 The original source matches [Onyx upload block 1,404,834](https://rpc.onyx.testnets.gno.land/block?height=1404834). The seven runtime files in `realm-v3/` match [Onyx upload block 1,458,368](https://rpc.onyx.testnets.gno.land/block?height=1458368), and `realm-v4/` matches [Onyx upload block 1,479,019](https://rpc.onyx.testnets.gno.land/block?height=1479019). Run `node scripts/verify-onyx.mjs` for the replay or `node scripts/verify-recovery-example.mjs` for the public recovery example and its linked receipts. The scripts read committed Onyx evidence for synthetic clinic appointments.
 
