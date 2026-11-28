@@ -68,7 +68,7 @@ async function selectedAccount() {
 
 function supportsTransfer(realm: string) {
   const version = versionForRealm(realm);
-  return version === 2 || version === 3;
+  return version !== undefined && version >= 2;
 }
 
 function readPending(): PendingTx | null {
@@ -303,7 +303,7 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
       const tip = await readTip();
       const strings = args.map(String);
       const intent: PendingTx = { start: tip.height + 1, account: active.address, action, clinic, realm, method: func, args: strings,
-        creation: func === "Create" ? "clinic" : func === "Propose" ? "proposal" :
+        creation: func === "Create" ? "clinic" : func === "Propose" || func === "ProposeCycle" ? "proposal" :
           func === "ProposeTransfer" && supportsTransfer(realm) ? "transfer" : undefined };
       const provider = wallet();
       // Keep the intent through a reload or a lost wallet response, without

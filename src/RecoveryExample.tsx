@@ -3,6 +3,7 @@ import { NETWORK, REALM, blockLink, localTime, resultLink, txLink } from "./chai
 import type { Reservation, TxRef } from "./chain.ts";
 import { findRecoveryPlan } from "./recovery.ts";
 import type { RecoveryCycle, RecoveryPreference } from "./recovery.ts";
+import { coordinatorMatches } from "./recoveryComparison.ts";
 import "./recovery-example.css";
 
 type Snapshot = TxRef & { time: number };
@@ -22,6 +23,7 @@ type RecoveryFixture = {
   refusals: Refusal[];
   crossClinicSettlements?: CrossClinicSettlement[];
   crossClinicRefusal?: TxRef;
+  duringClinic?: TxRef & { clinic: number; proposal: number };
 };
 
 const readFixture = async (signal: AbortSignal): Promise<RecoveryFixture> => {
@@ -71,6 +73,7 @@ function RecoveryWorkspace({ fixture }: { fixture: RecoveryFixture }) {
   const slotLabel = (slot: Reservation) => `${localTime(slot.start)} · ${slot.issuer === roster[0].issuer ? "Desk A" : "Desk B"}`;
   const requested = preferences.filter(entry => entry.kind === "needs-move").length;
   const current = findRecoveryPlan(roster, preferences, { chainTime: snapshot.time });
+  const coordinated = coordinatorMatches(roster, preferences);
   const recorded = findRecoveryPlan(roster, fixture.preferences, { chainTime: snapshot.time });
   const onyxCount = fixture.settlements.reduce((count, item) => count + item.slots.length, 0);
 
@@ -89,16 +92,22 @@ function RecoveryWorkspace({ fixture }: { fixture: RecoveryFixture }) {
   return <div className="example-recovery">
     <header className="example-intro">
       <div>
-        <h1>Recover a full mentor schedule</h1>
-        <p className="example-lead">Every appointment was booked. Nine teams needed another time. Change their availability to see which exchanges the planner finds.</p>
+        <h1>Recover a schedule across two desks</h1>
+        <p className="example-lead">Every appointment was booked. Nine teams needed another time. Each desk controls its appointments, and each team approves its exact move.</p>
         <p className="caption">12 bookings from a synthetic Onyx test · Times in WAT · No wallet needed</p>
       </div>
       <section className="example-score" aria-label="Requests matched" aria-live="polite" aria-atomic="true">
         <h2>Requests matched</h2>
-        <Score label="Swaps and rotations" count={current.optimal.rescued} requested={requested} />
+        <Score label="SlotSwitch swaps and rotations" count={current.optimal.rescued} requested={requested} />
+        <Score label="Coordinator with write access" count={coordinated} requested={requested} />
         <Score label="Two-team swaps only" count={current.pairOnly.rescued} requested={requested} />
       </section>
     </header>
+    <section className="panel compact example-authority" aria-label="How permissions differ">
+      <p>A coordinator who can edit both calendars can apply their assignment directly. SlotSwitch gives each desk control over issuing appointments. Every affected team authorizes its own move, and both desks read the same confirmed roster.</p>
+      {import.meta.env.VITE_SLOTSWITCH_V4 === "true" && fixture.duringClinic &&
+        <a href={`/v4/clinic/${fixture.duringClinic.clinic}/proposal/${fixture.duringClinic.proposal}`}>See four teams rotate after a clinic opened ↗</a>}
+    </section>
     <div className="example-workspace">
       <section className="panel example-editor" aria-labelledby="example-edit-heading">
         <div className="panel-heading"><h2 id="example-edit-heading">Edit availability</h2>
@@ -127,7 +136,7 @@ function RecoveryWorkspace({ fixture }: { fixture: RecoveryFixture }) {
       </section>
       <section className="panel example-suggestions" aria-labelledby="example-suggestions-heading">
         <h2 id="example-suggestions-heading">Suggested exchanges</h2>
-        <p className="muted">Teams can review and approve each exchange separately.</p>
+        <p className="muted">This recorded example uses two- and three-team exchanges. Each exchange applies all its moves together after approval.</p>
         {current.optimal.cycles.length ? <ul className="example-cycle-list">
           {current.optimal.cycles.map(cycle => <SuggestedCycle key={cycle.slots.map(slot => slot.id).join("-")} cycle={cycle} label={slotLabel} />)}
         </ul> : <p className="notice example-empty">The current availability does not produce an exchange.</p>}
@@ -163,7 +172,7 @@ function RecoveryWorkspace({ fixture }: { fixture: RecoveryFixture }) {
             {item.reason === "proposal is stale" ? "Stale exchange" : "Exchange with withdrawn consent"}</a> <small>{formatBlock(item.height)}</small></li>)}
         </ul></div>
         <div><h3>Across clinics</h3>
-          {import.meta.env.VITE_SLOTSWITCH_V3 === "true" && fixture.crossClinicSettlements?.length ?
+          {(import.meta.env.VITE_SLOTSWITCH_V3 === "true" || import.meta.env.VITE_SLOTSWITCH_V4 === "true") && fixture.crossClinicSettlements?.length ?
             <ul>{fixture.crossClinicSettlements.map(item => <li key={item.id}>
               <a href={`/v3/transfers/${item.id}`}>{item.kind === "vacancy" ? "Move to an open appointment" : "Swap bookings across clinics"}</a>{" "}
               <small><a href={txLink(item.hash)}>{formatBlock(item.height)} ↗</a></small>
@@ -192,7 +201,7 @@ export function RecoveryExample() {
   }, []);
   if (fixture) return <RecoveryWorkspace fixture={fixture} />;
   return <section className="panel narrow" aria-live="polite">
-    <h1>Recover a full mentor schedule</h1>
+    <h1>Recover a schedule across two desks</h1>
     <p className="muted">{failed ? "The sample could not load. Open the confirmed clinic to see the finished schedule." : "Loading the recorded clinic."}</p>
     {failed && <a href="/clinic/3">View confirmed roster</a>}
   </section>;

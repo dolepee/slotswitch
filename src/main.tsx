@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { NETWORK, REALM, RELEASE_REALM, TRANSFER_REALM, blockLink, shortAddress, txLink } from "./chain.ts";
+import { NETWORK, REALM, RECOVERY_REALM, RELEASE_REALM, TRANSFER_REALM, blockLink, realmForVersion, shortAddress, txLink } from "./chain.ts";
+import type { RealmVersion } from "./chain.ts";
 import { ClinicPage, NewClinic } from "./ClinicApp.tsx";
 import { ExchangeMap } from "./ExchangeMap.tsx";
 import { Replay } from "./Replay.tsx";
@@ -9,16 +10,21 @@ import { RecoveryExample } from "./RecoveryExample.tsx";
 import { Transfers } from "./Transfers.tsx";
 import { useWallet } from "./wallet.ts";
 import type { Wallet } from "./wallet.ts";
-import { allowClinicLink, clinicHref, proposalHref, transferRoot } from "./routes.ts";
+import { allowClinicLink, clinicHref, proposalHref, realmPrefix, transferRoot } from "./routes.ts";
 import "./style.css";
 
 const safeId = (value: string | undefined) =>
   value && /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : undefined;
 const transfersEnabled = import.meta.env.VITE_TRANSFERS_ENABLED !== "false";
-const v3Enabled = import.meta.env.VITE_SLOTSWITCH_V3 === "true";
-const currentRealm = v3Enabled ? RELEASE_REALM : REALM;
-const currentTransfer = v3Enabled ? RELEASE_REALM : TRANSFER_REALM;
-const currentNew = v3Enabled ? "/v3/new" : "/new";
+const v4Enabled = import.meta.env.VITE_SLOTSWITCH_V4 === "true";
+const v3Enabled = v4Enabled || import.meta.env.VITE_SLOTSWITCH_V3 === "true";
+const enabledVersions: RealmVersion[] = [1];
+if (transfersEnabled) enabledVersions.push(2);
+if (v3Enabled) enabledVersions.push(3);
+if (v4Enabled) enabledVersions.push(4);
+const currentRealm = v4Enabled ? RECOVERY_REALM : v3Enabled ? RELEASE_REALM : REALM;
+const currentTransfer = v3Enabled ? currentRealm : TRANSFER_REALM;
+const currentNew = realmPrefix(currentRealm) + "/new";
 
 function Mark() {
   return <span className="mark" aria-hidden="true"><i /><i /></span>;
@@ -28,8 +34,8 @@ function Home() {
   const [clinicError, setClinicError] = useState("");
   return <div className="hero">
     <div className="hero-intro">
-      <h1>Recover a full <span>clinic schedule.</span></h1>
-      <p className="hero-lead">Find exchanges across mentor desks. Each team approves its exact move, and both desks share the confirmed roster.</p>
+      <h1>Two mentor desks. <span>One confirmed roster.</span></h1>
+      <p className="hero-lead">Recover appointments when teams need a new time. Each desk issues its own bookings, each affected team approves its move, and one settlement updates the shared roster.</p>
       <a className="button primary hero-example" href="/example">Try schedule recovery <span aria-hidden="true">→</span></a>
     </div>
     <section className="access" id="clinic-access" aria-labelledby="access-title">
@@ -39,11 +45,14 @@ function Home() {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         const value = String(data.get("clinic")).trim();
-        const link = allowClinicLink(value, location.origin, v3Enabled);
+        const link = allowClinicLink(value, location.origin, enabledVersions);
         if (link) { window.location.assign(link); return; }
         const id = safeId(value);
         const realm = String(data.get("version"));
-        if (id && realm) { window.location.assign(clinicHref(id, realm)); return; }
+        if (id && enabledVersions.some(version => realmForVersion(version) === realm)) {
+          window.location.assign(clinicHref(id, realm));
+          return;
+        }
         setClinicError(id ? "Choose the version shown on your clinic link." : "Enter a SlotSwitch clinic link or a valid clinic number.");
       }}>
         <label>Clinic link or number<input name="clinic" required placeholder="Paste link or enter number"
@@ -52,9 +61,10 @@ function Home() {
           onChange={() => setClinicError("")} /></label>
         <label>Version for numbers<select name="version" defaultValue="" onChange={() => setClinicError("")}>
           <option value="">Choose a version</option>
-          {v3Enabled && <option value={RELEASE_REALM}>Current clinics (V3)</option>}
-          {transfersEnabled && <option value={TRANSFER_REALM}>Transfer clinics (V2)</option>}
-          <option value={REALM}>Original clinics (V1)</option>
+          {[...enabledVersions].reverse().map(version => {
+            const realm = realmForVersion(version);
+            return <option key={version} value={realm}>{realm === currentRealm ? "Current clinics" : "Earlier clinics"} (V{version})</option>;
+          })}
         </select></label>
         <button className="button primary">Open clinic <span aria-hidden="true">→</span></button>
         {clinicError && <p className="form-message" role="status" id="clinic-error">{clinicError}</p>}
@@ -96,14 +106,14 @@ function WalletStatus({ wallet, creationLink }: { wallet: Wallet; creationLink?:
 function App() {
   const [refresh, setRefresh] = useState(0);
   const path = location.pathname.split("/").filter(Boolean);
-  const versioned = (path[0] === "v3" && v3Enabled) || (path[0] === "v2" && transfersEnabled);
+  const versioned = enabledVersions.find(version => version > 1 && path[0] === `v${version}`);
   const route = versioned ? path.slice(1) : path;
   const isTransfer = transfersEnabled && route[0] === "transfers" && (route.length === 1 || (route.length === 2 && safeId(route[1])));
   const create = route.length === 1 && route[0] === "new";
-  const realm = versioned ? (path[0] === "v3" ? RELEASE_REALM : TRANSFER_REALM) :
+  const realm = versioned ? realmForVersion(versioned) :
     isTransfer ? TRANSFER_REALM : create ? currentRealm : REALM;
   const connectedWallet = useWallet(() => setRefresh(previous => previous + 1), realm);
-  const archive = v3Enabled && realm !== RELEASE_REALM;
+  const archive = v3Enabled && realm !== currentRealm;
   const wallet = archive ? { ...connectedWallet, ready: false, send: async () => undefined } : connectedWallet;
   const clinic = safeId(route[1]);
   const proposal = safeId(route[3]);

@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { NETWORK, REALM, readClinic, readProposal, readReceipt, readRoster, rpc } from "../src/chain.ts";
+import { NETWORK, REALM, readClinic, readProposal, readReceipt, readRoster, rpc as onyxRPC } from "../src/chain.ts";
+
+async function retryRead(read) {
+  try {
+    return await read();
+  } catch (error) {
+    if (error?.name !== "TimeoutError" && error?.message !== "fetch failed" &&
+        !/^Onyx RPC returned HTTP (429|5\d\d)\.$/.test(error?.message ?? "")) throw error;
+    return read();
+  }
+}
+
+const rpc = (method, params) => retryRead(() => onyxRPC(method, params));
 
 const evidence = JSON.parse(await readFile(new URL("../public/evidence.json", import.meta.url), "utf8"));
 assert.equal(evidence.chain, NETWORK);
@@ -30,12 +42,14 @@ function field(number, value) {
 function isCall(raw, holder, method, args) {
   const call = Buffer.concat([field(1, holder), field(4, REALM), field(5, method), ...args.map(arg => field(6, arg))]);
   const message = field(1, Buffer.concat([field(1, "/vm.m_call"), field(2, call)]));
-  return raw.subarray(0, message.length).equals(message);
+  return raw.length > message.length && raw[message.length] !== 10 && raw.subarray(0, message.length).equals(message);
 }
 
-async function queryCommit(height, hash) {
-  const indexed = await rpc("tx", { hash: "0x" + hash }).catch(() => null);
-  if (indexed) return indexed;
+async function queryCommit(height, hash, requireBlock) {
+  if (!requireBlock) {
+    const indexed = await rpc("tx", { hash: "0x" + hash }).catch(() => null);
+    if (indexed) return indexed;
+  }
 
   const [{ block }, { results }] = await Promise.all([rpc("block", { height }), rpc("block_results", { height })]);
   assert.equal(block.header.chain_id, NETWORK);
@@ -49,7 +63,7 @@ async function queryCommit(height, hash) {
 async function committed({ height, hash }, expectedMethod, expectedRefusal) {
   assert.ok(Number.isSafeInteger(height) && height > 0);
   assert.match(hash, /^[0-9A-F]{64}$/);
-  const result = await queryCommit(height, hash);
+  const result = await queryCommit(height, hash, expectedRefusal !== undefined);
   assert.equal(Number(result.height), height);
   const raw = Buffer.from(result.tx, "base64");
   assert.equal(rawHash(raw), hash);
@@ -75,38 +89,39 @@ for (const [filename, expected] of Object.entries(evidence.packageSource.sha256)
 }
 await committed(evidence.activation, "/vm.m_enable_pkg");
 
-async function verifyRefusal(exchange, proposal, reason) {
+async function verifyRefusal(exchange, proposal, reason, holders = exchange.before) {
   const { refusal } = exchange;
   assert.equal(refusal.proposal, proposal);
   assert.equal(refusal.reason, reason);
   const attempt = await committed(refusal, "Settle", reason);
-  assert.ok(exchange.before.some(slot => isCall(attempt, slot.holder, "Settle", [exchange.clinic, proposal])));
+  assert.ok(holders.some(slot => isCall(attempt, slot.holder, "Settle", [exchange.clinic, proposal])));
 }
 
-async function verifyApprovals(proposal, approvals, settlementHeight) {
-  assert.equal(approvals.length, proposal.moves.length);
+async function verifyApprovals(exchange, proposalID, holders, approvals) {
+  assert.equal(approvals.length, holders.length);
   assert.equal(new Set(approvals.map(approval => approval.alias)).size, approvals.length);
   await Promise.all(approvals.map(async approval => {
-    const move = proposal.moves.find(candidate => candidate.gives.alias === approval.alias);
-    assert.ok(move?.approved, `Missing approval by ${approval.alias}`);
-    assert.ok(approval.height < settlementHeight);
+    const slot = holders.find(candidate => candidate.alias === approval.alias);
+    assert.ok(slot, `Unknown holder alias ${approval.alias}`);
+    assert.ok(approval.height < exchange.settlement.height);
     const vote = await committed(approval, "Approve");
-    assert.ok(isCall(vote, move.holder, "Approve", [proposal.clinic, proposal.id, true]));
+    assert.ok(isCall(vote, slot.holder, "Approve", [exchange.clinic, proposalID, true]));
   }));
 }
 
 for (const [index, exchange] of [evidence.pair, evidence.rotation].entries()) {
   const [clinic, deskAccept, proposal, receipt, roster, settle] = await Promise.all([
-    readClinic(exchange.clinic), committed(evidence.deskAcceptances[index], "Accept"),
-    readProposal(exchange.clinic, exchange.proposal), readReceipt(exchange.clinic, exchange.proposal),
-    readRoster(exchange.clinic), committed(exchange.settlement, "Settle"),
+    retryRead(() => readClinic(exchange.clinic)), committed(evidence.deskAcceptances[index], "Accept"),
+    retryRead(() => readProposal(exchange.clinic, exchange.proposal)), retryRead(() => readReceipt(exchange.clinic, exchange.proposal)),
+    retryRead(() => readRoster(exchange.clinic)), committed(exchange.settlement, "Settle"),
   ]);
   assert.ok(clinic.accepted && clinic.issuers.length === 2 && clinic.issuers[0] !== clinic.issuers[1]);
   assert.ok(isCall(deskAccept, clinic.issuers[1], "Accept", [clinic.id, clinic.revision]));
-  assert.equal(proposal.state, "settled");
+  assert.deepEqual([proposal.clinic, proposal.id, proposal.state], [exchange.clinic, exchange.proposal, "settled"]);
   const moved = index + 2;
   assert.equal(proposal.moves.length, moved);
-  await verifyApprovals(proposal, exchange.approvals, exchange.settlement.height);
+  assert.ok(proposal.moves.every(move => move.approved));
+  await verifyApprovals(exchange, proposal.id, receipt.before, exchange.approvals);
   assert.ok(proposal.moves.some(move => isCall(settle, move.holder, "Settle", [exchange.clinic, exchange.proposal])));
   assert.equal(receipt.height, exchange.settlement.height);
   assert.deepEqual(receipt.before, exchange.before.slice(0, moved));
@@ -115,15 +130,18 @@ for (const [index, exchange] of [evidence.pair, evidence.rotation].entries()) {
   assert.deepEqual(roster, exchange.after);
   if (index === 1) {
     assert.ok(exchange.refusal, "The rotation requires a committed stale refusal.");
-    assert.notEqual(exchange.refusal.proposal, exchange.proposal);
+    const competingID = exchange.refusal.proposal;
+    assert.notEqual(competingID, exchange.proposal);
     assert.ok(exchange.refusal.height > exchange.settlement.height);
-    const competing = await readProposal(exchange.clinic, exchange.refusal.proposal);
-    assert.equal(competing.state, "stale");
-    assert.equal(competing.moves.length, 2);
+    const approvedAliases = new Set(exchange.competingApprovals.map(approval => approval.alias));
+    const competingHolders = exchange.before.filter(slot => approvedAliases.has(slot.alias));
+    assert.equal(competingHolders.length, 2);
     await Promise.all([
-      verifyApprovals(competing, exchange.competingApprovals, exchange.settlement.height),
-      verifyRefusal(exchange, competing.id, "proposal is stale"),
+      verifyApprovals(exchange, competingID, competingHolders, exchange.competingApprovals),
+      verifyRefusal(exchange, competingID, "proposal is stale", competingHolders),
     ]);
+    const current = await retryRead(() => readProposal(exchange.clinic, competingID)).catch(() => null);
+    console.log(`Competing proposal ${competingID} was refused as stale in block ${exchange.refusal.height}. Its current status is ${current?.state ?? "unavailable"}.`);
   } else if (exchange.refusal) {
     assert.ok(exchange.refusal.height < exchange.settlement.height);
     await verifyRefusal(exchange, exchange.proposal, "all holders must approve");

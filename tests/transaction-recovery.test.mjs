@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import {
-  NETWORK, REALM, RELEASE_REALM, TRANSFER_REALM, findResult, isSlotSwitchRealm, realmForVersion, versionForRealm,
+  NETWORK, REALM, RECOVERY_REALM, RELEASE_REALM, TRANSFER_REALM, findResult, isSlotSwitchRealm, realmForVersion, versionForRealm,
 } from "../src/chain.ts";
 
 const account = "g1" + "q".repeat(38);
@@ -136,8 +136,8 @@ test("accepts a wallet-edited native storage cap but refuses attached funds or a
   assert.equal((await result()).mismatch, true);
 });
 
-test("resolves the three deployed realm versions exactly", () => {
-  assert.deepEqual([1, 2, 3].map(realmForVersion), [REALM, TRANSFER_REALM, RELEASE_REALM]);
-  assert.deepEqual([REALM, TRANSFER_REALM, RELEASE_REALM, RELEASE_REALM + "/other"].map(versionForRealm), [1, 2, 3, undefined]);
+test("resolves supported realm versions exactly", () => {
+  assert.deepEqual([1, 2, 3, 4].map(realmForVersion), [REALM, TRANSFER_REALM, RELEASE_REALM, RECOVERY_REALM]);
+  assert.deepEqual([REALM, TRANSFER_REALM, RELEASE_REALM, RECOVERY_REALM, RELEASE_REALM + "/other"].map(versionForRealm), [1, 2, 3, 4, undefined]);
   assert.equal(isSlotSwitchRealm(RELEASE_REALM + "/other"), false);
 });

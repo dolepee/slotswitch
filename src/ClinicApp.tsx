@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { NETWORK, REALM, RELEASE_REALM, TRANSFER_REALM, blockLink, deadlineTime, evaluate, localTime, parseReservation, readClinic, readProposal, readReceipt, readRoster, readTip, shortAddress } from "./chain.ts";
+import { NETWORK, REALM, RECOVERY_REALM, TRANSFER_REALM, blockLink, deadlineTime, evaluate, hasBookingCalendars, localTime, parseReservation, readClinic, readProposal, readReceipt, readRecoverySchedule, readRoster, readTip, shortAddress } from "./chain.ts";
 import type { Clinic, Proposal, Receipt, Reservation } from "./chain.ts";
 import { clinicHref, clinicLabel, proposalHref, transferRoot } from "./routes.ts";
 import { addressPattern, lastProposal, proposalStoragePrefix } from "./wallet.ts";
@@ -31,6 +31,7 @@ async function readPendingMembers(id: number, realm: string): Promise<PendingMem
 
 export function NewClinic({ wallet, realm = REALM }: { wallet: Wallet; realm?: string }) {
   const [message, setMessage] = useState("");
+  const liveRecovery = realm === RECOVERY_REALM;
   const [realmCheck, setRealmCheck] = useState(realm === REALM ? "" : "Checking the clinic realm on Onyx.");
   useEffect(() => {
     if (realm === REALM) return;
@@ -64,9 +65,12 @@ export function NewClinic({ wallet, realm = REALM }: { wallet: Wallet; realm?: s
     const start = zoned(values.get("start"));
     const end = zoned(values.get("end"));
     const cutoff = zoned(values.get("cutoff"));
-    if (![start, end, cutoff].every(Number.isSafeInteger) || cutoff <= Date.now() / 1000 ||
-        cutoff > start || end - start < 900 || end - start > 86400) {
-      setMessage("Choose a future cutoff and a clinic lasting between 15 minutes and one day.");
+    const now = Date.now() / 1000;
+    if (![start, end, cutoff].every(Number.isSafeInteger) || start <= now || cutoff <= now ||
+        cutoff > (liveRecovery ? end : start) || end - start < 900 || end - start > 86400) {
+      setMessage(liveRecovery ?
+        "Choose a future clinic lasting between 15 minutes and one day, with a future cutoff at or before the end." :
+        "Choose a future cutoff at or before the start and a clinic lasting between 15 minutes and one day.");
       return;
     }
     const result = await wallet.send("Create", [address, start, end, cutoff], "Clinic draft");
@@ -84,6 +88,7 @@ export function NewClinic({ wallet, realm = REALM }: { wallet: Wallet; realm?: s
           <label>Clinic ends<input type="datetime-local" name="end" required /></label>
         </div>
         <label>Exchange cutoff<input type="datetime-local" name="cutoff" required /></label>
+        {liveRecovery && <p className="caption">You can keep exchanges open during the clinic. Teams can move only appointments that haven’t started.</p>}
         {message && <p id="create-message" role="status" className="form-message">{message}</p>}
         {realmCheck && <p role="status" className="muted">{realmCheck}</p>}
         <div className="button-row clinic-setup-connect">
@@ -110,7 +115,7 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
       try {
         const [clinic, roster, proposal, tip, pendingMembers] = await Promise.all([
           readClinic(id, realm), readRoster(id, realm), proposalId ? readProposal(id, proposalId, realm) : undefined, readTip(),
-          realm === RELEASE_REALM && !proposalId ? readPendingMembers(id, realm) : [],
+          hasBookingCalendars(realm) && !proposalId ? readPendingMembers(id, realm) : [],
         ]);
         const receipt = proposal?.state === "settled" ? await readReceipt(id, proposal.id, realm) : undefined;
         if (alive && sequence === request) { setData({ clinic, roster, chainTime: tip.time, proposal, receipt, pendingMembers }); setError(""); }
@@ -129,7 +134,10 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
     {error && <a className="button secondary" href="/example">Try the recovery example →</a>}
   </section>;
   const { clinic, roster, chainTime, proposal, receipt, pendingMembers } = data;
-  const appointments = [...roster].sort((left, right) => left.start - right.start || left.id - right.id);
+  const deskFilter = new URLSearchParams(location.search).get("desk");
+  const deskIndex = deskFilter === "a" ? 0 : deskFilter === "b" ? 1 : undefined;
+  const appointments = roster.filter(item => deskIndex === undefined || item.issuer === clinic.issuers[deskIndex])
+    .sort((left, right) => left.start - right.start || left.id - right.id);
   const address = wallet.account?.address;
   const myBooking = roster.find(item => item.active && item.holder === address);
   const isDesk = Boolean(address && clinic.issuers.includes(address));
@@ -167,14 +175,14 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
           {clinic.accepted && (readOnly || !exchangeClosed) && realm !== TRANSFER_REALM &&
             <a className="button primary" href={clinicHref(id, realm) + "/recovery"}>{readOnly ? "View recovery record" : "Recover schedule"}</a>}
           {clinic.accepted && !exchangeClosed && !readOnly && realm !== REALM &&
-            <a className={realm === RELEASE_REALM ? "button secondary" : "button primary"}
+            <a className={hasBookingCalendars(realm) ? "button secondary" : "button primary"}
               href={`${transferRoot(realm)}?clinic=${id}`}>Transfer between clinics</a>}
           <a className="button secondary" href={`https://onyx.testnets.gno.land/${realm.slice("gno.land/".length)}:${id}`}>View on Gno ↗</a>
         </div>}
     </div>
     {error && <p className="notice" role="status">{error} Showing the last confirmed view.</p>}
     {proposal ? <div className="clinic-grid">
-      <ProposalPanel proposal={proposal} clinic={clinic} roster={roster} wallet={wallet} hasFreshRead={!error} readOnly={readOnly} />
+      <ProposalPanel proposal={proposal} clinic={clinic} roster={roster} wallet={wallet} hasFreshRead={!error} readOnly={readOnly} realm={realm} />
       <div>{receipt ? <ReceiptPanel receipt={receipt} /> : !readOnly && <Booking booking={myBooking} wallet={wallet} clinic={clinic}
         showConnect={proposal.state !== "open"} />}</div>
     </div> : <div className={`clinic-grid${teamFirst ? " clinic-team-view" : ""}`}>
@@ -195,16 +203,21 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
           </div>}
         </section>}
         <section className="panel roster" aria-label="Confirmed clinic roster">
-          <div className="panel-heading"><div><p className="kicker">SHARED ROSTER</p><h2>Appointments</h2></div>
-            <span className="tag">{roster.filter(item => item.active).length} active</span></div>
+          <div className="panel-heading"><div><p className="kicker">CONFIRMED ROSTER</p><h2>{deskIndex === undefined ? "Appointments" : `Desk ${deskIndex ? "B" : "A"} appointments`}</h2></div>
+            <span className="tag">{appointments.filter(item => item.active).length} active</span></div>
+          {clinic.accepted && <nav aria-label="Roster views" className="roster-views">
+            <a aria-current={deskIndex === undefined ? "page" : undefined} href={clinicHref(id, realm)}>Both desks</a>
+            <a aria-current={deskIndex === 0 ? "page" : undefined} href={clinicHref(id, realm) + "?desk=a"}>Desk A</a>
+            <a aria-current={deskIndex === 1 ? "page" : undefined} href={clinicHref(id, realm) + "?desk=b"}>Desk B</a>
+          </nav>}
           {appointments.length ? <div className="roster-list">{appointments.map(item => <div className="roster-row" key={item.id}>
             <div className="roster-time">{localTime(item.start)}<small>WAT</small></div>
             <div><strong>{item.alias || "Open appointment"}</strong><span>{deskLabel(clinic, item.issuer)} · Appointment #{item.id}</span></div>
             <span className={`tag ${item.active && item.holder ? "confirmed" : ""}`}>{!item.active ? "Canceled" : item.holder ? "Confirmed" : "Available"}</span>
-          </div>)}</div> : <p className="muted">{clinic.accepted ? "Neither desk has issued an appointment yet." :
+          </div>)}</div> : <p className="muted">{clinic.accepted ? deskIndex === undefined ? "Neither desk has issued an appointment yet." : "This desk has no appointments yet." :
             "Appointments appear after both desks have accepted the clinic."}</p>}
         </section>
-        {realm === RELEASE_REALM && clinic.accepted && <RosterHistory clinic={clinic} realm={realm} />}
+        {hasBookingCalendars(realm) && clinic.accepted && <RosterHistory clinic={clinic} realm={realm} />}
         {isDesk && !readOnly && <DeskPanel clinic={clinic} roster={roster} wallet={wallet} realm={realm}
           chainTime={chainTime} hasFreshRead={!error} pendingMembers={pendingMembers} />}
       </div>
@@ -258,7 +271,7 @@ function ClinicExchanges({ clinic, booking, roster, chainTime, wallet, refresh, 
         const proposal = await readProposal(clinicId, id, realm);
         if (!active || sequence !== request) return;
         if (proposal.clinic !== clinicId || proposal.id !== id) throw new Error("Unexpected proposal.");
-        if (proposal.state === "open" && proposal.moves[0]?.holder === owner) {
+        if ((proposal.state === "open" || proposal.state === "blocked") && proposal.moves[0]?.holder === owner) {
           setSaved({ id, state: "open" });
         } else if (["settled", "stale", "expired", "closed"].includes(proposal.state) ||
           (proposal.state === "open" && proposal.moves[0])) {
@@ -294,9 +307,9 @@ function ClinicExchanges({ clinic, booking, roster, chainTime, wallet, refresh, 
           `Open your proposal #${saved.id}` : `Check saved proposal #${saved.id}`}</a>
       </>}
     </section>}
-    {booking && canCompose && !creation && saved?.state !== "open" && saved?.state !== "checking" &&
+    {booking && booking.start > chainTime + 1 && canCompose && !creation && saved?.state !== "open" && saved?.state !== "checking" &&
       <Composer key={`${booking.holder}:${booking.id}:${booking.revision}`}
-        clinic={clinic} booking={booking} roster={roster} chainTime={chainTime} wallet={wallet} />}
+        clinic={clinic} booking={booking} roster={roster} chainTime={chainTime} wallet={wallet} realm={realm} />}
   </>;
 }
 
@@ -362,7 +375,7 @@ function DeskPanel({ clinic, roster, wallet, realm, chainTime, hasFreshRead, pen
 }) {
   const address = wallet.account?.address;
   const isFirst = address === clinic.issuers[0];
-  const current = realm === RELEASE_REALM;
+  const current = hasBookingCalendars(realm);
   const ended = chainTime >= clinic.end;
   const canSign = wallet.ready && hasFreshRead;
   const [cancel, setCancel] = useState<Reservation>();
@@ -455,89 +468,115 @@ function DeskPanel({ clinic, roster, wallet, realm, chainTime, hasFreshRead, pen
   </section>;
 }
 
-function Composer({ clinic, booking, roster, chainTime, wallet }: {
-  clinic: Clinic; booking: Reservation; roster: Reservation[]; chainTime: number; wallet: Wallet;
+function Composer({ clinic, booking, roster, chainTime, wallet, realm }: {
+  clinic: Clinic; booking: Reservation; roster: Reservation[]; chainTime: number; wallet: Wallet; realm: string;
 }) {
+  const current = realm === RECOVERY_REALM;
   const [size, setSize] = useState(2);
-  const [secondChoice, setSecondChoice] = useState<Reservation>();
-  const [thirdChoice, setThirdChoice] = useState<Reservation>();
-  const candidates = roster.filter(item => item.active && item.holder && item.id !== booking.id);
-  const choiceIsCurrent = (choice: Reservation) => candidates.some(slot =>
-    slot.id === choice.id && slot.revision === choice.revision && slot.holder === choice.holder);
-  const second = secondChoice && choiceIsCurrent(secondChoice) ? secondChoice : undefined;
-  const third = size === 3 && thirdChoice && thirdChoice.id !== second?.id && choiceIsCurrent(thirdChoice) ? thirdChoice : undefined;
-  const secondChanged = Boolean(secondChoice && !second);
-  const thirdChanged = size === 3 && Boolean(thirdChoice && !third);
-  const slots = second && (size === 2 || third) ? (third ? [booking, second, third] : [booking, second]) : [];
-  const expiry = slots.length ? Math.min(clinic.cutoff, chainTime + 86400, ...slots.map(slot => slot.start - 1)) : 0;
+  const [choices, setChoices] = useState<(Reservation | undefined)[]>([]);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState("");
+  const candidates = roster.filter(item => item.active && item.holder && item.id !== booking.id && item.start > chainTime + 1);
+  const matches = (slot: Reservation, expected: Reservation) => slot.id === expected.id &&
+    slot.revision === expected.revision && slot.holder === expected.holder && slot.active;
+  const selected = Array.from({ length: size - 1 }, (_, index) => {
+    const choice = choices[index];
+    return choice && candidates.find(slot => matches(slot, choice));
+  });
+  const slots = selected.every(slot => slot !== undefined) ? [booking, ...selected] : [];
+  const deadline = (now: number) => Math.min(clinic.cutoff, now + 86400, ...slots.map(slot => slot.start - 1));
+  const expiry = slots.length ? deadline(chainTime) : 0;
   const appointment = (slot: Reservation) => `${deskLabel(clinic, slot.issuer)} · ${localTime(slot.start)} WAT`;
-
-  function chooseSecond(id: number) {
-    const choice = candidates.find(slot => slot.id === id);
-    setSecondChoice(choice);
-    if (choice && choice.id === thirdChoice?.id) setThirdChoice(undefined);
-  }
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!wallet.ready || !second || (size === 3 && !third) || expiry <= chainTime) return;
-    await wallet.send("Propose", [clinic.id, booking.id, second.id, third?.id ?? 0,
-      booking.revision, second.revision, third?.revision ?? 0, expiry], "Exchange proposal", clinic.id);
+    if (!wallet.ready || !slots.length || expiry <= chainTime || checking) return;
+    setError("");
+    setChecking(true);
+    try {
+      if (current) {
+        const fresh = await readRecoverySchedule(clinic.id, realm);
+        if (fresh.chainTime >= expiry || slots.some(expected => !fresh.roster.some(slot => matches(slot, expected)))) {
+          setError("The roster or exchange window changed. Review the appointments again.");
+          return;
+        }
+        const blocked = slots.some((slot, index) => fresh.conflicts.some(conflict =>
+          conflict.fromId === slot.id && conflict.toId === slots[(index + 1) % slots.length].id));
+        if (blocked) {
+          setError("A team already has another booking at one of these times. Choose a different exchange.");
+          return;
+        }
+      }
+      const width = current ? 4 : 3;
+      const ids = Array.from({ length: width }, (_, index) => slots[index]?.id ?? 0);
+      const revisions = Array.from({ length: width }, (_, index) => slots[index]?.revision ?? 0);
+      await wallet.send(current ? "ProposeCycle" : "Propose", [clinic.id, ...ids, ...revisions, expiry], "Exchange proposal", clinic.id);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Onyx could not check the appointments.");
+    } finally {
+      setChecking(false);
+    }
   }
   return <section className="panel compact">
     <h2>Propose an exchange</h2>
     <form className="form" onSubmit={create}>
-      <fieldset className="choice"><legend>Teams in this exchange</legend>
-        {[2, 3].map(count => <label key={count}>
+      <fieldset className="choice" disabled={checking}><legend>Teams in this exchange</legend>
+        {(current ? [2, 3, 4] : [2, 3]).map(count => <label key={count}>
           <input type="radio" name="size" checked={size === count} onChange={() => {
             setSize(count);
-            if (count === 2) setThirdChoice(undefined);
+            setChoices(previous => previous.slice(0, count - 1));
+            setError("");
           }} /> {count} teams
         </label>)}
       </fieldset>
-      <label>Your requested time<select required value={second?.id ?? ""} onChange={event => chooseSecond(Number(event.target.value))}
-        aria-invalid={secondChanged || undefined} aria-describedby={secondChanged ? "changed-appointment" : undefined}>
-        <option value="">Select an appointment</option>
-        {candidates.map(slot => <option key={slot.id} value={slot.id}>{appointment(slot)} · {slot.alias}</option>)}
-      </select></label>
-      {size === 3 && <label>Third team’s appointment<select required value={third?.id ?? ""}
-        aria-invalid={thirdChanged || undefined} aria-describedby={thirdChanged ? "changed-appointment" : undefined}
-        onChange={event => setThirdChoice(candidates.find(slot => slot.id === Number(event.target.value)))}>
+      {selected.map((choice, index) => <label key={index}>{["Your requested time", "Third team’s appointment", "Fourth team’s appointment"][index]}
+        <select required disabled={checking} value={choice?.id ?? ""} aria-invalid={Boolean(choices[index] && !choice) || undefined}
+          aria-describedby={choices[index] && !choice ? "changed-appointment" : undefined} onChange={event => {
+            const id = Number(event.currentTarget.value);
+            setChoices(selected.map((value, offset) => offset === index ? candidates.find(slot => slot.id === id) : value));
+            setError("");
+          }}>
           <option value="">Select an appointment</option>
-        {candidates.filter(slot => slot.id !== second?.id).map(slot =>
-          <option key={slot.id} value={slot.id}>{appointment(slot)} · {slot.alias}</option>)}
-      </select></label>}
-      {(secondChanged || thirdChanged) && <p className="form-message" id="changed-appointment" role="status">
+          {candidates.filter(slot => selected.every((other, offset) => offset === index || other?.id !== slot.id)).map(slot =>
+            <option key={slot.id} value={slot.id}>{appointment(slot)} · {slot.alias}</option>)}
+        </select></label>)}
+      {selected.some((slot, index) => choices[index] && !slot) && <p className="form-message" id="changed-appointment" role="status">
         An appointment in your draft changed. Select the affected appointment again to review the new exchange.
       </p>}
       {!!slots.length && <div className="preview-list">{slots.map((slot, index) => <p key={slot.id}>
         <strong>{slot.alias}</strong> <span>{appointment(slot)} → {appointment(slots[(index + 1) % slots.length])}</span>
       </p>)}</div>}
       {expiry > 0 && <p className="caption">Approval cutoff {deadlineTime(expiry)}</p>}
-      <button className="button primary" disabled={!wallet.ready || !slots.length || expiry <= chainTime}>Create proposal</button>
+      {error && <p className="form-message" role="status">{error}</p>}
+      <button className="button primary" disabled={!wallet.ready || !slots.length || expiry <= chainTime || checking}>
+        {checking ? "Checking exchange…" : current ? "Propose and approve my move" : "Create proposal"}
+      </button>
     </form>
   </section>;
 }
 
 const proposalLabels: Record<string, string> = {
-  open: "Open", settled: "Settled", expired: "Expired", stale: "Booking changed", closed: "Closed",
+  open: "Open", blocked: "Schedule conflict", settled: "Settled", expired: "Expired", stale: "Booking changed", closed: "Closed",
 };
 const teamNames = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 
-function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead, readOnly }: {
-  proposal: Proposal; clinic: Clinic; roster: Reservation[]; wallet: Wallet; hasFreshRead: boolean; readOnly: boolean;
+function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead, readOnly, realm }: {
+  proposal: Proposal; clinic: Clinic; roster: Reservation[]; wallet: Wallet; hasFreshRead: boolean; readOnly: boolean; realm: string;
 }) {
   const mine = proposal.moves.find(move => move.holder === wallet.account?.address);
   const owner = proposal.moves[0]?.holder === wallet.account?.address;
   const open = proposal.state === "open" && proposal.moves.length > 0;
+  const blocked = proposal.state === "blocked";
   const waiting = proposal.moves.filter(move => !move.approved);
   const allApproved = open && waiting.length === 0;
+  const finalApproval = realm === RECOVERY_REALM && open && mine && !mine.approved && waiting.length === 1;
   const canSign = hasFreshRead && wallet.ready;
   let nextAction = "Connect your team’s Adena wallet to take part.";
   if (wallet.account) {
     if (wallet.account.chainId !== NETWORK) nextAction = "Switch Adena to Onyx and reconnect to sign.";
     else if (!mine) nextAction = "Only the teams listed in this exchange can sign.";
     else if (allApproved) nextAction = "Settle the exchange to update the shared roster.";
+    else if (finalApproval) nextAction = "Your approval is the last one. You can approve and settle in one transaction.";
     else if (mine.approved) nextAction = "You’ve approved. Share the proposal with the teams that still need to approve.";
     else nextAction = "Check the appointment you give and receive, then approve.";
   }
@@ -570,6 +609,7 @@ function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead, readOnl
         {wallet.account ? "Reconnect Adena on Onyx" : "Connect Adena to review"}
       </button>
     </div>}
+    {blocked && <p className="notice" role="status">A team has another booking at one of the proposed times. The current bookings stay in place.</p>}
     {proposal.state === "stale" && <div className="notice proposal-status" role="status">
       <strong>An appointment changed</strong>
       <p>This exchange is closed. Review the current roster before creating a fresh proposal.</p>
@@ -584,7 +624,7 @@ function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead, readOnl
       {proposal.moves.map(move => <div className={`move ${mine?.holder === move.holder ? "own" : ""}`} key={move.holder}>
         <div><strong>{move.gives.alias}</strong><small>{mine?.holder === move.holder ? "Your booking" : shortAddress(move.holder)}</small></div>
         <div className="proposal-move-times">
-          <div><small className="proposal-move-label">{open ? "Current" : "Original"} · {deskLabel(clinic, move.gives.issuer)}</small>
+          <div><small className="proposal-move-label">{open || blocked ? "Current" : "Original"} · {deskLabel(clinic, move.gives.issuer)}</small>
             <b>{localTime(move.gives.start)} WAT</b></div>
           <span aria-hidden="true">→</span>
           <div><small className="proposal-move-label">{proposal.state === "settled" ? "Confirmed" : "Proposed"} · {deskLabel(clinic, move.receives.issuer)}</small>
@@ -595,11 +635,14 @@ function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead, readOnl
     {!!proposal.moves.length && <div className="button-row">
       {!readOnly && allApproved && mine && <button type="button" className="button primary" disabled={!canSign}
         onClick={() => wallet.send("Settle", [clinic.id, proposal.id], "Exchange settlement", clinic.id)}>Settle exchange</button>}
-      {!readOnly && open && mine && <button type="button" className={mine.approved ? "button secondary" : "button primary"} disabled={!canSign}
+      {!readOnly && finalApproval && <button type="button" className="button primary" disabled={!canSign}
+        onClick={() => wallet.send("ApproveAndSettle", [clinic.id, proposal.id], "Final approval and settlement", clinic.id)}>Approve and settle</button>}
+      {!readOnly && mine && (open || (blocked && mine.approved)) &&
+        <button type="button" className={mine.approved || finalApproval ? "button secondary" : "button primary"} disabled={!canSign}
         onClick={() => wallet.send("Approve", [clinic.id, proposal.id, !mine.approved], mine.approved ? "Approval withdrawal" : "Exchange approval", clinic.id)}>
-        {mine.approved ? "Withdraw approval" : "Approve this exchange"}
+        {mine.approved ? "Withdraw approval" : finalApproval ? "Approve only" : "Approve this exchange"}
       </button>}
-      {!readOnly && open && owner && <button type="button" className="button secondary" disabled={!canSign}
+      {!readOnly && (open || blocked) && owner && <button type="button" className="button secondary" disabled={!canSign}
         onClick={() => wallet.send("Withdraw", [clinic.id, proposal.id], "Proposal withdrawal", clinic.id)}>Withdraw proposal</button>}
       <button className="button secondary" type="button" onClick={share}>Copy link</button>
       <span className="caption" role="status">{copied}</span>

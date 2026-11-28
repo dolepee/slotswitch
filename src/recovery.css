@@ -28,6 +28,19 @@
 .recovery-option-list input[type="checkbox"] { flex: none; min-height: 0; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--primary); }
 .recovery-option-list label > span { min-width: 0; }
 .recovery-option-list strong { font-size: .85rem; }
+.recovery-option-list .recovery-conflict { color: #803620; }
+.recovery-calendar-status { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.recovery-conflicting-teams { padding-left: 1.3em; margin: 4px 0 0; }
+.recovery-handoff summary { cursor: pointer; font-weight: 700; padding-block: 4px; }
+.recovery-handoff .muted { margin: 8px 0 12px; }
+.recovery-handoff-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.recovery-handoff-controls label { min-width: 0; max-width: 100%; }
+.recovery-handoff-controls input { max-width: 100%; font-size: .86rem; }
+.recovery-handoff-review { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+.recovery-handoff-review ul { list-style: none; padding: 0; margin: 8px 0 12px; }
+.recovery-handoff-review li { border-bottom: 1px solid var(--line); padding: 10px 0; }
+.recovery-handoff-replace { display: flex; align-items: center; gap: 8px; font-size: .87rem; }
+.recovery-handoff-replace input[type="checkbox"] { flex: none; min-height: 0; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--primary); }
 .recovery-share { display: grid; gap: 8px; width: 100%; min-width: 0; }
 .recovery-share label { display: grid; gap: 5px; color: var(--subtle); font-size: .8rem; }
 .recovery-share input { width: 100%; }

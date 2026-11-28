@@ -25,6 +25,7 @@
 .example-score-track { height: 7px; margin-top: 6px; border-radius: 4px; background: #cbd6f8; overflow: hidden; }
 .example-score-track span { display: block; height: 100%; border-radius: 4px; background: var(--primary); transform-origin: left; transition: transform 180ms ease-out; }
 .example-score-row:last-child .example-score-track span { background: #55638d; }
+.example-authority { display: grid; gap: 8px; color: var(--subtle); font-size: .94rem; }
 .example-workspace { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 20px; align-items: start; }
 .example-workspace > .panel { min-width: 0; }
 .example-editor .panel-heading { flex-wrap: wrap; align-items: center; margin-bottom: 6px; }

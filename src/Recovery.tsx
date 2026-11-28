@@ -1,38 +1,26 @@
 import { useEffect, useState } from "react";
-import type { FormEvent } from "react";
-import { NETWORK, REALM, deadlineTime, localTime, readClinic, readProposal, readRoster, readTip } from "./chain.ts";
+import type { ChangeEvent, FormEvent } from "react";
+import { NETWORK, REALM, RECOVERY_REALM, deadlineTime, localTime, readClinic, readProposal, readRecoverySchedule, readRoster, readTip } from "./chain.ts";
 import type { Clinic, Reservation } from "./chain.ts";
 import { clinicHref, clinicLabel, proposalHref } from "./routes.ts";
 import { findRecoveryPlan } from "./recovery.ts";
 import type { RecoveryPreference } from "./recovery.ts";
-import { addressPattern } from "./wallet.ts";
+import { answerKey, handoffChanges, isBookingRef, isCurrent, isPreference, makeHandoff, maxHandoffBytes, mergeHandoff, readHandoff, refFor, reviewHandoff } from "./Recovery.handoff.ts";
+import type { AvailabilityHandoff, BookingRef, SavedAvailability } from "./Recovery.handoff.ts";
 import type { Wallet } from "./wallet.ts";
 import "./recovery.css";
 
-type BookingRef = { slotId: number; slotRevision: number; holder: string };
 type RecoveryLink = { request: BookingRef } | { response: RecoveryPreference } | { plan: BookingRef[] };
-type RecoveryData = { clinic: Clinic; roster: Reservation[]; chainTime: number; realm: string };
-type SavedAvailability = RecoveryPreference & { origin?: "organizer" | "reply" };
+type RecoveryData = { clinic: Clinic; roster: Reservation[]; chainTime: number; realm: string; conflicts?: ReadonlySet<string> };
 
 const plannerHref = (clinic: number, realm: string) => clinicHref(clinic, realm) + "/recovery";
 const storageKey = (clinic: number, realm: string) => `slotswitch-availability:${realm}:${clinic}`;
-const isId = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-const refFor = (slot: Reservation): BookingRef => ({ slotId: slot.id, slotRevision: slot.revision, holder: slot.holder });
-const isCurrent = (ref: BookingRef, slot: Reservation) => ref.slotId === slot.id && ref.slotRevision === slot.revision && ref.holder === slot.holder;
-
-function isBookingRef(value: unknown): value is BookingRef {
-  if (typeof value !== "object" || !value) return false;
-  const ref = value as Partial<BookingRef>;
-  return isId(ref.slotId) && isId(ref.slotRevision) && typeof ref.holder === "string" && addressPattern.test(ref.holder);
-}
-
-function isPreference(value: unknown): value is RecoveryPreference {
-  if (!isBookingRef(value)) return false;
-  const entry = value as Partial<RecoveryPreference>;
-  return (entry.kind === "needs-move" || entry.kind === "can-help") && Array.isArray(entry.acceptableSlotIds) &&
-    entry.acceptableSlotIds.length <= 11 && entry.acceptableSlotIds.every(id => isId(id) && id !== value.slotId) &&
-    new Set(entry.acceptableSlotIds).size === entry.acceptableSlotIds.length;
-}
+const maxCycleSize = (realm: string): 3 | 4 => realm === RECOVERY_REALM ? 4 : 3;
+const edgeKey = (fromId: number, fromRevision: number, toId: number, toRevision: number) =>
+  `${fromId}:${fromRevision}>${toId}:${toRevision}`;
+const hasConflict = (data: RecoveryData, from: Reservation, to: Reservation) =>
+  data.conflicts?.has(edgeKey(from.id, from.revision, to.id, to.revision)) === true;
+const calendarChecked = (data: RecoveryData) => data.realm !== RECOVERY_REALM || data.conflicts !== undefined;
 
 function readLink(clinic: number, realm: string): RecoveryLink | null | undefined {
   if (!location.hash) return;
@@ -45,7 +33,7 @@ function readLink(clinic: number, realm: string): RecoveryLink | null | undefine
     if (clinicId !== clinic || linkRealm !== realm) return null;
     if (key === "request" && isBookingRef(payload)) return { request: payload };
     if (key === "response" && isPreference(payload)) return { response: payload };
-    if (key === "plan" && Array.isArray(payload) && [2, 3].includes(payload.length) && payload.every(isBookingRef) &&
+    if (key === "plan" && Array.isArray(payload) && payload.length >= 2 && payload.length <= maxCycleSize(realm) && payload.every(isBookingRef) &&
         new Set(payload.map(ref => ref.slotId)).size === payload.length && new Set(payload.map(ref => ref.holder)).size === payload.length) {
       return { plan: payload };
     }
@@ -68,6 +56,10 @@ function linkFor(clinicId: number, realm: string, link: RecoveryLink) {
 }
 
 const slotLabel = (clinic: Clinic, slot: Reservation) => `${slot.issuer === clinic.issuers[0] ? "Desk A" : "Desk B"} · ${localTime(slot.start)} WAT`;
+function availabilitySummary(clinic: Clinic, eligible: Reservation[], entry: RecoveryPreference) {
+  const times = eligible.filter(slot => entry.acceptableSlotIds.includes(slot.id)).map(slot => slotLabel(clinic, slot)).join(", ");
+  return `${entry.kind === "needs-move" ? "Needs a move" : "Can help"} · ${times || "No eligible alternatives"}`;
+}
 
 function availableSlots({ clinic, roster, chainTime }: RecoveryData) {
   if (!clinic.accepted || chainTime >= clinic.cutoff) return [];
@@ -79,7 +71,18 @@ function proposalDeadline(data: RecoveryData, slots: Reservation[]) {
   return Math.min(data.clinic.cutoff, data.chainTime + 86400, ...slots.map(slot => slot.start - 1));
 }
 
+function overlappingMoves(data: RecoveryData, slots: Reservation[]) {
+  return slots.filter((slot, index) => hasConflict(data, slot, slots[(index + 1) % slots.length]));
+}
+
 async function readSchedule(id: number, realm: string): Promise<RecoveryData> {
+  if (realm === RECOVERY_REALM) {
+    try {
+      const { clinic, roster, chainTime, conflicts } = await readRecoverySchedule(id, realm);
+      return { clinic, roster, chainTime, realm,
+        conflicts: new Set(conflicts.map(edge => edgeKey(edge.fromId, edge.fromRevision, edge.toId, edge.toRevision))) };
+    } catch { /* The roster can still be useful for collecting availability while calendar checks are unavailable. */ }
+  }
   const [clinic, roster, tip] = await Promise.all([readClinic(id, realm), readRoster(id, realm), readTip()]);
   if (clinic.id !== id) throw new Error("Onyx could not find this clinic.");
   return { clinic, roster, realm, chainTime: tip.time };
@@ -128,7 +131,8 @@ function AvailabilityForm({ slot, data, initial, onSave }: {
             const checked = event.currentTarget.checked;
             setChosen(previous => checked ? [...previous, choice.id] : previous.filter(id => id !== choice.id));
           }} />
-          <span><strong>{slotLabel(clinic, choice)}</strong><small>Currently {choice.alias}</small></span>
+          <span><strong>{slotLabel(clinic, choice)}</strong><small>Currently {choice.alias}</small>
+            {hasConflict(data, slot, choice) && <small className="recovery-conflict">Another booking overlaps</small>}</span>
         </label>)}
       </div>
     </fieldset>
@@ -143,6 +147,108 @@ function ExchangeSteps({ slots, clinic }: { slots: Reservation[]; clinic: Clinic
       <span>{slotLabel(clinic, slot)} <span aria-label="to">→</span> <b>{slotLabel(clinic, slots[(index + 1) % slots.length])}</b></span>
     </li>)}
   </ol>;
+}
+
+function HandoffPanel({ data, eligible, saved, hasFreshRead, onImport }: {
+  data: RecoveryData; eligible: Reservation[]; saved: SavedAvailability[]; hasFreshRead: boolean;
+  onImport: (answers: RecoveryPreference[], reviewedReplacements: ReadonlyMap<number, string>) => number;
+}) {
+  const { clinic, realm } = data;
+  const [file, setFile] = useState<AvailabilityHandoff>();
+  const [reading, setReading] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [replacements, setReplacements] = useState(new Map<number, string>());
+  const review = file && reviewHandoff(file, eligible);
+  const changes = review ? handoffChanges(review.answers, saved) : [];
+  const count = changes.filter(({ answer, previous }) => !previous || replacements.get(answer.slotId) === answerKey(previous)).length;
+  const canExport = saved.some(answer => eligible.some(slot => isCurrent(answer, slot)));
+
+  function download() {
+    const handoff = makeHandoff(realm, clinic.id, eligible, saved);
+    const url = URL.createObjectURL(new Blob([JSON.stringify(handoff) + "\n"], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `slotswitch-clinic-${clinic.id}-availability.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function openFile(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const selected = input.files?.[0];
+    input.value = "";
+    if (!selected) return;
+    setFile(undefined);
+    setReplacements(new Map());
+    setFeedback("");
+    if (selected.size > maxHandoffBytes) {
+      setFeedback("This availability file is too large.");
+      return;
+    }
+    setReading(true);
+    try { setFile(readHandoff(await selected.text(), realm, clinic.id)); }
+    catch (reason) {
+      setFeedback(reason instanceof Error && !(reason instanceof SyntaxError) ? reason.message : "Choose a readable SlotSwitch availability file.");
+    } finally { setReading(false); }
+  }
+
+  function apply() {
+    if (!review || !count) return;
+    const imported = onImport(review.answers, replacements);
+    if (imported < count) {
+      setFeedback(imported ? `Imported ${imported}. Review any answers that changed before applying more.` :
+        "The saved answers changed. Review them again before applying replacements.");
+      setReplacements(new Map());
+      return;
+    }
+    setFile(undefined);
+    setReplacements(new Map());
+    setFeedback(`Imported ${imported} ${imported === 1 ? "answer" : "answers"}.`);
+  }
+
+  return <details className="panel recovery-handoff">
+    <summary>Hand off availability</summary>
+    <p className="muted">Share the file privately with the other desk. Anyone with it can read the selected times. Teams still approve their moves on Onyx.</p>
+    <div className="recovery-handoff-controls">
+      <button type="button" className="button secondary" onClick={download} disabled={!hasFreshRead || !canExport}>Download availability</button>
+      <label>Open handoff file<input type="file" accept=".json,application/json" onChange={openFile} disabled={!hasFreshRead || reading} /></label>
+    </div>
+    {feedback && <p className="caption" role="status">{feedback}</p>}
+    {review && <div className="recovery-handoff-review" aria-labelledby="handoff-review-heading">
+      <h3 id="handoff-review-heading">Review incoming answers</h3>
+      {review.stale > 0 && <p className="notice" role="status">{review.stale === 1 ? "One answer refers" : `${review.stale} answers refer`} to a changed or elapsed appointment and will be skipped.</p>}
+      {!changes.length && <p className="muted">There are no new answers to import.</p>}
+      {changes.length > 0 && <ul>
+        {changes.map(({ answer, previous }) => {
+          const alias = eligible.find(slot => isCurrent(answer, slot))?.alias ?? "Team";
+          const key = previous && answerKey(previous);
+          return <li key={answer.slotId}>
+            <strong>{alias}</strong>
+            <dl className="recovery-reply-review">
+              {previous && <div><dt>Saved availability</dt><dd>{availabilitySummary(clinic, eligible, previous)}</dd></div>}
+              <div><dt>From the handoff file</dt><dd>{availabilitySummary(clinic, eligible, answer)}</dd></div>
+            </dl>
+            {key && <label className="recovery-handoff-replace">
+              <input type="checkbox" checked={replacements.get(answer.slotId) === key}
+                onChange={event => {
+                  const checked = event.currentTarget.checked;
+                  setReplacements(current => {
+                    const next = new Map(current);
+                    if (checked) next.set(answer.slotId, key);
+                    else next.delete(answer.slotId);
+                    return next;
+                  });
+                }} />
+              Replace saved availability for {alias}
+            </label>}
+          </li>;
+        })}
+      </ul>}
+      {changes.length > 0 && <button type="button" className="button primary" onClick={apply} disabled={!hasFreshRead || !count}>
+        Import {count} {count === 1 ? "answer" : "answers"}
+      </button>}
+    </div>}
+  </details>;
 }
 
 function RecoveryPlanner({ data, hasFreshRead, response }: { data: RecoveryData; hasFreshRead: boolean; response?: RecoveryPreference }) {
@@ -160,7 +266,14 @@ function RecoveryPlanner({ data, hasFreshRead, response }: { data: RecoveryData;
   const bySlot = new Map(preferences.map(entry => [entry.slotId, entry]));
   const editingPreference = editing && preferences.find(entry => isCurrent(entry, editing));
   const validPreferences = preferences.filter(entry => eligible.some(slot => isCurrent(entry, slot)));
-  const plan = findRecoveryPlan(eligible, validPreferences, { chainTime });
+  const plan = hasFreshRead && calendarChecked(data) ? findRecoveryPlan(eligible, validPreferences, {
+    chainTime, maxCycleSize: maxCycleSize(realm), canMove: (from, to) => !hasConflict(data, from, to),
+  }) : undefined;
+  const conflictCount = data.conflicts && validPreferences.reduce((count, preference) => {
+    const from = eligible.find(slot => isCurrent(preference, slot));
+    if (!from) return count;
+    return count + eligible.filter(to => preference.acceptableSlotIds.includes(to.id) && hasConflict(data, from, to)).length;
+  }, 0);
   const requested = validPreferences.filter(entry => entry.kind === "needs-move").length;
 
   function persist(next: SavedAvailability[], text: string) {
@@ -168,7 +281,7 @@ function RecoveryPlanner({ data, hasFreshRead, response }: { data: RecoveryData;
     try {
       localStorage.setItem(storageKey(clinic.id, realm), JSON.stringify(next));
       setFeedback(text);
-    } catch { setFeedback(text + " This browser is keeping changes for the current tab only."); }
+    } catch { setFeedback([text, "This browser is keeping changes for the current tab only."].filter(Boolean).join(" ")); }
   }
 
   function save(entry: RecoveryPreference, origin: NonNullable<SavedAvailability["origin"]> = "organizer") {
@@ -177,8 +290,17 @@ function RecoveryPlanner({ data, hasFreshRead, response }: { data: RecoveryData;
     persist([...preferences.filter(existing => existing.slotId !== entry.slotId), { ...entry, origin }], `Availability saved for ${slot.alias}.`);
   }
 
-  const timesFor = (entry: RecoveryPreference) => eligible.filter(slot => entry.acceptableSlotIds.includes(slot.id))
-    .map(slot => slotLabel(clinic, slot)).join(", ") || "No eligible alternatives";
+  function importAnswers(answers: RecoveryPreference[], replacements: ReadonlyMap<number, string>) {
+    if (!hasFreshRead) return 0;
+    let saved = preferences;
+    try {
+      if (localStorage.getItem(storageKey(clinic.id, realm)) !== null) saved = readPreferences(clinic.id, realm);
+    } catch { /* A blocked storage API leaves the current tab's state as the source. */ }
+    const merged = mergeHandoff(answers, saved, replacements);
+    if (merged.added) persist(merged.answers, "");
+    else setPreferences(saved);
+    return merged.added;
+  }
 
   if (!eligible.length) return <section className="panel">
     <h2>{chainTime >= clinic.cutoff ? "The exchange window has closed" : "No appointments to plan yet"}</h2>
@@ -192,8 +314,8 @@ function RecoveryPlanner({ data, hasFreshRead, response }: { data: RecoveryData;
       {responseSlot ? <>
         <p>Unsigned reply for {responseSlot.alias}. Confirm the source and times before using it.</p>
         <dl className="recovery-reply-review">
-          {currentAnswer && <div><dt>Saved availability</dt><dd>{currentAnswer.kind === "needs-move" ? "Needs a move" : "Can help"} · {timesFor(currentAnswer)}</dd></div>}
-          <div><dt>Shared reply</dt><dd>{response.kind === "needs-move" ? "Needs a move" : "Can help"} · {timesFor(response)}</dd></div>
+          {currentAnswer && <div><dt>Saved availability</dt><dd>{availabilitySummary(clinic, eligible, currentAnswer)}</dd></div>}
+          <div><dt>Shared reply</dt><dd>{availabilitySummary(clinic, eligible, response)}</dd></div>
         </dl>
         <button type="button" className="button primary" disabled={!hasFreshRead} onClick={() => {
           save(response, "reply");
@@ -217,7 +339,8 @@ function RecoveryPlanner({ data, hasFreshRead, response }: { data: RecoveryData;
                 setShowRequest(false);
               }}>
                 <span><strong>{slot.alias}</strong><small>{slotLabel(clinic, slot)}{entry && isCurrent(entry, slot) &&
-                  ` · ${entry.origin === "reply" ? "Shared reply" : entry.origin === "organizer" ? "Organizer entry" : "Source unavailable"}`}</small></span>
+                  ` · ${entry.origin === "reply" ? "Shared reply" : entry.origin === "organizer" ? "Organizer entry" :
+                    entry.origin === "handoff" ? "Desk handoff file" : "Source unavailable"}`}</small></span>
                 <span className={`recovery-availability${status === "Needs a move" ? " needs-move" : ""}`}>{status}</span>
               </button>
             </li>;
@@ -240,17 +363,20 @@ function RecoveryPlanner({ data, hasFreshRead, response }: { data: RecoveryData;
         <p className="caption" role="status">{feedback}</p>
       </section>}
     </div>
+    {realm === RECOVERY_REALM && <HandoffPanel data={data} eligible={eligible} saved={preferences}
+      hasFreshRead={hasFreshRead} onImport={importAnswers} />}
     <section className="panel recovery-results" aria-labelledby="recovery-plan-title">
       <div className="panel-heading recovery-result-heading">
         <div><h2 id="recovery-plan-title">Recovery plan</h2>
           <p className="muted">{requested ? "Review the moves and let one of the teams open each exchange." : "Record an availability request to find exchanges."}</p></div>
-        {requested > 0 && <p role="status" className="recovery-score"><strong>Plan covers {plan.optimal.rescued} of {requested} requests</strong>
+        {requested > 0 && plan && <p role="status" className="recovery-score"><strong>Plan covers {plan.optimal.rescued} of {requested} requests</strong>
           <span>{plan.pairOnly.rescued} with pairs alone</span></p>}
       </div>
-      {requested > 0 && !plan.optimal.cycles.length && <p className="notice">There’s no compatible exchange yet. Check the unmatched requests below.</p>}
+      {plan && Boolean(conflictCount) && <p className="caption">The plan excludes {conflictCount} {conflictCount === 1 ? "move that overlaps" : "moves that overlap"} with other confirmed bookings.</p>}
+      {requested > 0 && plan && !plan.optimal.cycles.length && <p className="notice">There’s no compatible exchange yet. Check the unmatched requests below.</p>}
       <div className="recovery-cycles">
-        {plan.optimal.cycles.map(cycle => <article key={cycle.slots.map(slot => slot.id).join("-")} className="recovery-cycle">
-          <div className="panel-heading"><h3>{cycle.slots.length === 2 ? "Two-team swap" : "Three-team rotation"}</h3>
+        {plan?.optimal.cycles.map(cycle => <article key={cycle.slots.map(slot => slot.id).join("-")} className="recovery-cycle">
+          <div className="panel-heading"><h3>{cycle.slots.length === 2 ? "Two-team swap" : cycle.slots.length === 3 ? "Three-team rotation" : "Four-team rotation"}</h3>
             <span className="caption">{cycle.rescued} {cycle.rescued === 1 ? "request" : "requests"} matched</span></div>
           <ExchangeSteps slots={cycle.slots} clinic={clinic} />
           {hasFreshRead && (sharing === cycle.slots[0].id ?
@@ -262,7 +388,7 @@ function RecoveryPlanner({ data, hasFreshRead, response }: { data: RecoveryData;
             </div>)}
         </article>)}
       </div>
-      {plan.unresolved.length > 0 && <div className="recovery-unmatched"><h3>Still needs a time</h3>
+      {plan && plan.unresolved.length > 0 && <div className="recovery-unmatched"><h3>Still needs a time</h3>
         <ul>{plan.unresolved.map(slot => <li key={slot.id}>{slot.alias} <span>{slotLabel(clinic, slot)}</span></li>)}</ul></div>}
     </section>
   </>;
@@ -271,6 +397,7 @@ function RecoveryPlanner({ data, hasFreshRead, response }: { data: RecoveryData;
 function RecoveryRequest({ data, request, hasFreshRead }: { data: RecoveryData; request: BookingRef; hasFreshRead: boolean }) {
   const [response, setResponse] = useState<RecoveryPreference>();
   const slot = availableSlots(data).find(candidate => isCurrent(request, candidate));
+  if (data.chainTime >= data.clinic.cutoff) return <section className="panel narrow"><h2>The exchange window has closed</h2></section>;
   if (!slot) return <section className="panel narrow"><h2>This appointment changed</h2>
     <p className="muted">Ask your organizer for an updated availability link.</p></section>;
   return <section className="panel narrow recovery-request">
@@ -299,6 +426,8 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead }: {
     return exact.every(slot => slot !== undefined) ? exact : undefined;
   };
   const slots = findSlots(data);
+  const overlapping = slots && overlappingMoves(data, slots);
+  const canPropose = hasFreshRead && calendarChecked(data) && !overlapping?.length;
   const index = slots?.findIndex(slot => slot.holder === wallet.account?.address) ?? -1;
   const proposalId = wallet.creation?.kind === "proposal" && wallet.creation.clinic === clinic.id &&
     (wallet.creation.realm ?? REALM) === realm ? wallet.creation.id : undefined;
@@ -324,7 +453,7 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead }: {
   }, [clinic.id, data.chainTime, plan, proposalId, realm]);
 
   async function openProposal() {
-    if (checking || !hasFreshRead || !wallet.ready || index < 0) return;
+    if (checking || !canPropose || !wallet.ready || index < 0) return;
     setChecking(true);
     setNotice("");
     try {
@@ -334,26 +463,47 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead }: {
         setNotice("A booking changed. Ask your organizer for a fresh recovery plan.");
         return;
       }
-      const [first, second, third] = [...exact.slice(index), ...exact.slice(0, index)];
+      if (!calendarChecked(snapshot)) {
+        setNotice("Onyx could not check calendar conflicts. Try again when the check is available.");
+        return;
+      }
+      if (overlappingMoves(snapshot, exact).length) {
+        setNotice("Another booking now overlaps with a move. Ask your organizer for a fresh recovery plan.");
+        return;
+      }
+      const [first, second, third, fourth] = [...exact.slice(index), ...exact.slice(0, index)];
       const expiry = proposalDeadline(snapshot, exact);
       if (expiry <= snapshot.chainTime) { setNotice("The approval window has closed."); return; }
-      await wallet.send("Propose", [clinic.id, first.id, second.id, third?.id ?? 0,
-        first.revision, second.revision, third?.revision ?? 0, expiry], "Exchange proposal", clinic.id, realm);
+      if (realm === RECOVERY_REALM) {
+        await wallet.send("ProposeCycle", [clinic.id, first.id, second.id, third?.id ?? 0, fourth?.id ?? 0,
+          first.revision, second.revision, third?.revision ?? 0, fourth?.revision ?? 0, expiry], "Exchange proposal", clinic.id, realm);
+      } else {
+        await wallet.send("Propose", [clinic.id, first.id, second.id, third?.id ?? 0,
+          first.revision, second.revision, third?.revision ?? 0, expiry], "Exchange proposal", clinic.id, realm);
+      }
     } catch { setNotice("Onyx could not refresh these appointments. Try again when the roster is available."); }
     finally { setChecking(false); }
   }
 
   return <section className="panel narrow recovery-request">
-    <h2>{isMatchingProposal ? "The exact proposal is on Onyx" : slots ? "Review the exact exchange" : "One of these bookings changed"}</h2>
+    <h2>{isMatchingProposal ? "The exact proposal is on Onyx" : slots ? "Review the exact exchange" :
+      data.chainTime >= clinic.cutoff ? "The exchange window has closed" : "One of these bookings changed"}</h2>
     {slots ? <>
       <ExchangeSteps slots={slots} clinic={clinic} />
-      <p className="muted">Each team must approve this exact plan before the appointments move.</p>
+      <p className="muted">{realm === RECOVERY_REALM ?
+        "Creating the proposal approves your own move. Every other team approves its exact move before settlement." :
+        "Each team must approve this exact plan before the appointments move."}</p>
       <p className="caption">Approval cutoff {deadlineTime(proposalDeadline(data, slots))}</p>
+      {Boolean(overlapping?.length) && <div className="notice" role="status">
+        <strong>Another booking overlaps with this exchange</strong>
+        <ul className="recovery-conflicting-teams">{overlapping?.map(slot => <li key={slot.id}>{slot.alias}</li>)}</ul>
+      </div>}
       <div className="button-row">
         {isMatchingProposal ? null : findingProposal ? <p className="muted" role="status">Checking the last confirmed proposal.</p> :
-          wallet.account?.chainId !== NETWORK ? <button className="button secondary" type="button" onClick={wallet.connect} disabled={wallet.busy}>Connect Adena to propose</button> :
-            index >= 0 ? <button type="button" className="button primary" disabled={!hasFreshRead || !wallet.ready || checking} onClick={openProposal}>
-              {checking ? "Checking appointments…" : "Create proposal"}</button> :
+          !canPropose ? null : wallet.account?.chainId !== NETWORK ?
+            <button className="button secondary" type="button" onClick={wallet.connect} disabled={wallet.busy}>Connect Adena to propose</button> :
+            index >= 0 ? <button type="button" className="button primary" disabled={!wallet.ready || checking} onClick={openProposal}>
+              {checking ? "Checking appointments…" : realm === RECOVERY_REALM ? "Propose and approve my move" : "Create proposal"}</button> :
               <p className="muted">One of the teams listed above can create the proposal.</p>}
       </div>
     </> : !isMatchingProposal && <p className="muted">Ask your organizer to rerun the plan with the current roster.</p>}
@@ -368,6 +518,7 @@ export function Recovery({ id, refresh, wallet, realm = REALM, readOnly = false 
 }) {
   const [data, setData] = useState<RecoveryData>();
   const [error, setError] = useState("");
+  const [checkAgain, setCheckAgain] = useState(0);
   const [link, setLink] = useState(() => readLink(id, realm));
   useEffect(() => {
     const updateLink = () => setLink(readLink(id, realm));
@@ -375,6 +526,7 @@ export function Recovery({ id, refresh, wallet, realm = REALM, readOnly = false 
     return () => window.removeEventListener("hashchange", updateLink);
   }, [id, realm]);
   useEffect(() => {
+    if (readOnly) return;
     let active = true;
     let sequence = 0;
     async function read() {
@@ -389,16 +541,24 @@ export function Recovery({ id, refresh, wallet, realm = REALM, readOnly = false 
     void read();
     const poll = window.setInterval(read, 15000);
     return () => { active = false; window.clearInterval(poll); };
-  }, [id, refresh, realm]);
+  }, [id, refresh, realm, readOnly, checkAgain]);
 
   const title = link && "request" in link ? "Share your availability" : link && "plan" in link ? "Suggested exchange" : "Recover the schedule";
+  const clearanceUnavailable = realm === RECOVERY_REALM && data && !error && !calendarChecked(data) && data.chainTime < data.clinic.cutoff;
   return <div className="recovery">
     <header className="page-head recovery-head">
       <div><a className="recovery-breadcrumb" href={clinicHref(id, realm)}>← {clinicLabel(id, realm)}</a><h1>{title}</h1>
-        {!link && <p className="muted">Find a set of exchanges that gives the most teams an appointment they can attend.</p>}</div>
+        {!link && <p className="muted">{realm === RECOVERY_REALM ?
+          "Find swaps and rotations for two to four teams with upcoming appointments, even after the clinic starts." :
+          "Find a set of exchanges that gives the most teams an appointment they can attend."}</p>}</div>
       <a href={clinicHref(id, realm)} className="button secondary">Confirmed roster</a>
     </header>
     {error && <p className="notice" role="status">{error}{data && " Showing the last confirmed roster. Actions pause until Onyx responds."}</p>}
+    {clearanceUnavailable && <div className="notice recovery-calendar-status">
+      <span role="status">Calendar checks are unavailable. {link && "plan" in link ? "Proposing is paused while Onyx reconnects." :
+        "You can record availability while Onyx reconnects."}</span>
+      <button type="button" className="button secondary" onClick={() => setCheckAgain(previous => previous + 1)}>Retry calendar checks</button>
+    </div>}
     {readOnly ? <section className="panel narrow"><h2>Recovery for this clinic has ended</h2>
       <p className="muted">The clinic roster and its exchange receipts are still available.</p>
       <a className="button secondary" href="/example">Try the recovery example</a></section> :

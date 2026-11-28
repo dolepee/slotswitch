@@ -160,6 +160,9 @@ input[aria-invalid=true], select[aria-invalid=true] { border-color: #a75134; }
 .manage-list > div { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; font-size: .8rem; }
 .manage-list > div + div { margin-top: 10px; }
 .manage-list form { flex: 1 0 min(100%, 13rem); margin: 0; }
+.roster-views { display: flex; flex-wrap: wrap; gap: 7px; margin: 11px 0; }
+.roster-views a { border-radius: 6px; padding: 6px 9px; color: var(--subtle); font-size: .82rem; }
+.roster-views a[aria-current] { background: var(--soft); color: var(--primary-dark); font-weight: 700; }
 .member-address { overflow-wrap: anywhere; }
 .link { border: 0; background: none; color: var(--primary); text-decoration: underline; text-underline-offset: .18em; padding: 6px 3px; min-height: 44px; }
 .choice { margin: 0; border: 1px solid var(--line); border-radius: 7px; display: flex; flex-wrap: wrap; gap: 13px; padding: 7px 10px 10px; }

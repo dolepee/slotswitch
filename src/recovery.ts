@@ -8,7 +8,12 @@ export type RecoveryPreference = {
   acceptableSlotIds: readonly number[];
 };
 
-export type RecoveryOptions = { chainTime: number; excludedSlotIds?: readonly number[] };
+export type RecoveryOptions = {
+  chainTime: number;
+  excludedSlotIds?: readonly number[];
+  maxCycleSize?: 3 | 4;
+  canMove?: (from: Reservation, to: Reservation) => boolean;
+};
 
 export type RecoveryCycle = {
   /** The holder of each slot moves to the following slot, wrapping at the end. */
@@ -22,7 +27,7 @@ export type RecoveryResult = { optimal: RecoveryPlan; pairOnly: RecoveryPlan; un
 
 type Candidate = { mask: number; cycle: RecoveryCycle };
 
-// The existing SlotSwitch realm admits at most 12 members per clinic.
+// A clinic admits at most 12 members.
 const maxMembers = 12;
 
 function betterPlan(candidate: RecoveryPlan, current: RecoveryPlan) {
@@ -67,7 +72,7 @@ export function findRecoveryPlan(
   roster: readonly Reservation[], preferences: readonly RecoveryPreference[], options: RecoveryOptions,
 ): RecoveryResult {
   const excluded = new Set(options.excludedSlotIds);
-  const slots = roster.filter(slot => slot.active && slot.start > options.chainTime && !excluded.has(slot.id))
+  const slots = roster.filter(slot => slot.active && slot.holder && slot.start > options.chainTime && !excluded.has(slot.id))
     .sort((a, b) => a.id - b.id);
   if (slots.length > maxMembers) throw new Error(`Recovery supports up to ${maxMembers} active bookings.`);
 
@@ -77,7 +82,9 @@ export function findRecoveryPlan(
     return matches.length === 1 ? matches[0] : undefined;
   });
   const destinations = currentPreferences.map((preference, from) => new Set(slots.flatMap((slot, to) =>
-    to !== from && preference?.acceptableSlotIds.includes(slot.id) ? [to] : [])));
+    to !== from && preference?.acceptableSlotIds.includes(slot.id) &&
+      (!options.canMove || options.canMove(slots[from], slot)) ? [to] : [])));
+  const maxCycleSize = options.maxCycleSize ?? 3;
   const candidates = slots.map((): Candidate[] => []);
 
   function addCycle(indexes: number[]) {
@@ -91,15 +98,16 @@ export function findRecoveryPlan(
     });
   }
 
-  for (const [first, available] of destinations.entries()) {
-    for (const second of available) {
-      if (second <= first) continue;
-      if (destinations[second].has(first)) addCycle([first, second]);
-      for (const third of destinations[second]) {
-        if (third > first && destinations[third].has(first)) addCycle([first, second, third]);
-      }
+  // Starting each cycle at its smallest slot ID visits canonical rotations once.
+  function visit(first: number, path: number[]) {
+    const outgoing = destinations[path[path.length - 1]];
+    if (path.length >= 2 && outgoing.has(first)) addCycle(path);
+    if (path.length === maxCycleSize) return;
+    for (const next of outgoing) {
+      if (next > first && !path.includes(next)) visit(first, [...path, next]);
     }
   }
+  destinations.forEach((_, first) => visit(first, [first]));
 
   const optimal = choosePlan(candidates, false);
   const pairOnly = choosePlan(candidates, true);

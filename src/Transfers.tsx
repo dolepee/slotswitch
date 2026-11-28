@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  blockLink, deadlineTime, readClinic, readRoster, readTip, shortAddress, TRANSFER_REALM, RELEASE_REALM,
+  blockLink, deadlineTime, hasBookingCalendars, readClinic, readRoster, readTip, shortAddress, TRANSFER_REALM, versionForRealm,
   type Clinic, type Reservation, type Tip,
 } from "./chain.ts";
 import {
   readTransfer, readTransferReceipt, type Transfer, type TransferLeg, type TransferReceipt, type TransferRole,
 } from "./transferChain.ts";
 import type { Wallet } from "./wallet.ts";
-import { clinicHref as linkToClinic, clinicLabel, transferRoot } from "./routes.ts";
+import { clinicHref as linkToClinic, clinicLabel, realmPrefix, transferRoot } from "./routes.ts";
 import "./transfers.css";
 
 type ClinicHref = (id: number) => string;
@@ -82,7 +82,7 @@ function transferDeadline(pair: ClinicPair, from: Reservation, to: Reservation) 
 function pairIssue(pair: ClinicPair, from: Reservation, to: Reservation, expiry: number, realm: string) {
   const [source, target] = pair.clinics;
   if (!source.accepted || !target.accepted) return "Both clinics must be accepted by their desks.";
-  if (!from.holder || (!to.holder && realm !== RELEASE_REALM)) return "Choose an occupied booking to offer.";
+  if (!from.holder || (!to.holder && !hasBookingCalendars(realm))) return "Choose an occupied booking to offer.";
   if (from.holder === to.holder) return "Choose bookings with different holders.";
   if (from.issuer === to.issuer) return "Choose appointments issued by different desks.";
   if ((to.holder && !source.teams.some(team => team.address === to.holder)) ||
@@ -141,7 +141,7 @@ function BookingPicker({ clinic, rows, selection, select, index, clinicHref, emp
   const available = rows.some(row => row.id === selection?.id && row.revision === selection.revision);
   return <div className="transfer-booking">
     <div className="transfer-clinic-label">
-      <label htmlFor={id}>{index === 0 ? "Your booking" : realm === RELEASE_REALM ? "Destination appointment" : "Their booking"}</label>
+      <label htmlFor={id}>{index === 0 ? "Your booking" : hasBookingCalendars(realm) ? "Destination appointment" : "Their booking"}</label>
       <a href={clinicHref(clinic.id)}>{clinicLabel(clinic.id, realm)}</a>
     </div>
     <select id={id} disabled={disabled || !rows.length || !clinic.accepted} value={available ? String(selection?.id) : ""}
@@ -284,15 +284,15 @@ function CreateTransfer({ wallet, refresh, clinicHref, realm }: { wallet: Wallet
     <header className="page-head transfer-page-head">
       <div>
         <h1>Cross-clinic transfers</h1>
-        <p className="muted">{realm === RELEASE_REALM ? "Swap bookings or move to an open appointment. The holders and both issuing desks approve the exact change." :
+        <p className="muted">{hasBookingCalendars(realm) ? "Swap bookings or move to an open appointment. The holders and both issuing desks approve the exact change." :
           "Exchange bookings across two clinics with approval from both holders and both issuing desks."}</p>
       </div>
-      <a className="button secondary" href={realm === RELEASE_REALM ? "/v3/new" : "/v2/new"}>Create a transfer-ready clinic</a>
+      <a className="button secondary" href={realmPrefix(realm) + "/new"}>Create a transfer-ready clinic</a>
     </header>
     <div className="transfer-layout">
       <section className="panel">
         <h2>Find the two clinics</h2>
-        <p className="muted">Use {realm === RELEASE_REALM ? "V3" : "V2"} clinic numbers. Each incoming holder must be enrolled at the destination.</p>
+        <p className="muted">Use V{versionForRealm(realm)} clinic numbers. Each incoming holder must be enrolled at the destination.</p>
         <form className="form" onSubmit={find}>
           <div className="transfer-grid">
             <label>Your clinic ID
@@ -402,7 +402,7 @@ function TransferDetail({ id, wallet, refresh, clinicHref, realm, readOnly }: {
   const transfer = snapshot?.transfer;
   const expiryReached = Boolean(snapshot && transfer && snapshot.tip.time >= transfer.expiry);
   const state = (transfer?.state === "open" || transfer?.state === "blocked") && expiryReached ? "expired" : transfer?.state;
-  const isVacancyMove = realm === RELEASE_REALM && transfer?.legs.length === 2 && !transfer.legs[1].before.holder;
+  const isVacancyMove = hasBookingCalendars(realm) && transfer?.legs.length === 2 && !transfer.legs[1].before.holder;
   const stateNote = isVacancyMove && state === "settled" ?
     "The holder moved to the open appointment. Their original appointment became available in the same transaction." :
     state ? stateNotes[state] : undefined;

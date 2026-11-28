@@ -3,12 +3,14 @@ export const RPC = import.meta.env?.VITE_ONYX_RPC || "https://rpc.onyx.testnets.
 export const REALM = "gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotswitch";
 export const TRANSFER_REALM = `${REALM}/v2`;
 export const RELEASE_REALM = `${REALM}/v3`;
-export type RealmVersion = 1 | 2 | 3;
-const realmPaths = { 1: REALM, 2: TRANSFER_REALM, 3: RELEASE_REALM } as const;
+export const RECOVERY_REALM = `${REALM}/v4`;
+export type RealmVersion = 1 | 2 | 3 | 4;
+const realmPaths = { 1: REALM, 2: TRANSFER_REALM, 3: RELEASE_REALM, 4: RECOVERY_REALM } as const;
 export const realmForVersion = (version: RealmVersion) => realmPaths[version];
 export const versionForRealm = (realm: string): RealmVersion | undefined =>
-  realm === REALM ? 1 : realm === TRANSFER_REALM ? 2 : realm === RELEASE_REALM ? 3 : undefined;
+  realm === REALM ? 1 : realm === TRANSFER_REALM ? 2 : realm === RELEASE_REALM ? 3 : realm === RECOVERY_REALM ? 4 : undefined;
 export const isSlotSwitchRealm = (realm: string) => versionForRealm(realm) !== undefined;
+export const hasBookingCalendars = (realm: string) => realm === RELEASE_REALM || realm === RECOVERY_REALM;
 export const PACKAGE_STATUS = `https://gpas.onyx.testnets.gno.land/?path=${REALM}`;
 export const GNOWEB = `https://onyx.testnets.gno.land/${REALM.slice("gno.land/".length)}`;
 
@@ -40,6 +42,8 @@ export type Proposal = { clinic: number; id: number; state: string; expiry: numb
 export type Receipt = {
   clinic: number; proposal: number; height: number; time: number; before: Reservation[]; after: Reservation[];
 };
+export type RecoveryConflict = { fromId: number; fromRevision: number; toId: number; toRevision: number };
+export type RecoverySchedule = { clinic: Clinic; roster: Reservation[]; chainTime: number; conflicts: RecoveryConflict[] };
 
 export function decodeValue(value: TypedValue): Decoded {
   const body = value.V;
@@ -171,6 +175,27 @@ export async function evaluate(expression: string, realm = REALM) {
 
 export const readClinic = async (id: number, realm = REALM) => parseClinic(await evaluate(`Clinic(${id})`, realm));
 export const readRoster = async (id: number, realm = REALM) => list(await evaluate(`Roster(${id})`, realm)).map(parseReservation);
+export async function readRecoverySchedule(id: number, realm = RECOVERY_REALM): Promise<RecoverySchedule> {
+  const [clinicValue, rosterValue, timeValue, conflictsValue] = array(await evaluate(`RecoverySchedule(${id})`, realm));
+  const clinic = parseClinic(clinicValue);
+  const roster = list(rosterValue).map(parseReservation);
+  const chainTime = number(timeValue);
+  if (clinic.id !== id || chainTime <= 0) throw new ChainError("Onyx returned an unexpected recovery calendar.");
+  const bySlot = new Map(roster.map(slot => [slot.id, slot]));
+  const conflicts = list(conflictsValue).map(value => {
+    const values = array(value);
+    if (values.length !== 4) throw new ChainError("Onyx returned an incomplete calendar check.");
+    const [fromId, fromRevision, toId, toRevision] = values.map(number);
+    const source = bySlot.get(fromId);
+    const destination = bySlot.get(toId);
+    if (!source?.active || !destination?.active || fromId === toId ||
+        source.revision !== fromRevision || destination.revision !== toRevision) {
+      throw new ChainError("A calendar check did not match its confirmed appointment.");
+    }
+    return { fromId, fromRevision, toId, toRevision };
+  });
+  return { clinic, roster, chainTime, conflicts };
+}
 export const readProposal = async (clinic: number, id: number, realm = REALM) => parseProposal(await evaluate(`Proposal(${clinic},${id})`, realm));
 export const readReceipt = async (clinic: number, id: number, realm = REALM) => parseReceipt(await evaluate(`Receipt(${clinic},${id})`, realm));
 
@@ -371,6 +396,8 @@ function transactionError(raw: string) {
     [/all transfer participants must approve/i, "Every affected holder and issuing desk must approve before the transfer can settle."],
     [/both holders and both issuers must approve/i, "Both teams and both issuing desks must approve before the transfer can settle."],
     [/all holders must approve/i, "Every team must approve this proposal before it can settle."],
+    [/every other holder must approve/i, "Another team’s approval is still missing. Review the current proposal before settling."],
+    [/only the final unapproved holder may approve and settle/i, "The approvals changed. Review the current proposal before settling."],
     [/draft changed/i, "The clinic draft changed. Review the latest version and try again."],
     [/slot changed|proposal is stale|appointment changed since preview|transfer is stale/i, "A booking changed. Review the current roster before creating a fresh proposal."],
     [/expired|invalid (transfer )?expiry/i, "The approval deadline passed or is outside the clinic window."],
@@ -378,7 +405,7 @@ function transactionError(raw: string) {
     [/insufficient|deposit/i, "This wallet needs more Onyx faucet funds for fees and storage."],
     [/transfer is (?:cancelled|canceled)/i, "An issuing desk canceled the transfer before this transaction settled."],
     [/proposal is (?:cancelled|canceled)|transfer is withdrawn/i, "The proposal closed before this transaction settled."],
-    [/transfer is blocked|holder has overlapping appointment/i, "A holder has an overlapping appointment. Review the current bookings."],
+    [/(?:proposal|transfer) is blocked|holder has overlapping appointment/i, "A holder has an overlapping appointment. Review the current bookings."],
     [/withdraw or complete an open transfer/i, "Withdraw or finish the current transfer before proposing another."],
     [/open proposal/i, "Withdraw or finish your current proposal before creating another."],
     [/duplicate|already in use/i, "That member or alias is already registered."],
