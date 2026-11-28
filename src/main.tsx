@@ -170,7 +170,7 @@ function App() {
   const create = route.length === 1 && route[0] === "new";
   const realm = versioned ? realmForVersion(versioned) :
     isTransfer ? TRANSFER_REALM : create ? currentRealm : REALM;
-  const connectedWallet = useWallet(() => setRefresh(previous => previous + 1), realm);
+  const connectedWallet = useWallet(() => setRefresh(previous => previous + 1), realm, setupOpen);
   const onyxAddress = connectedWallet.account?.chainId === NETWORK ? connectedWallet.account.address : undefined;
   const { balance, check: checkBalance } = useSignerBalance(onyxAddress, refresh);
   const walletFunded = balance.status === "confirmed" && balance.ugnot !== "0";

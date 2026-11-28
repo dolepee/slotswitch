@@ -179,7 +179,7 @@ async function waitForSubmission<T>(reply: Promise<T>): Promise<T> {
   }
 }
 
-export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
+export function useWallet(onConfirmed: () => void, defaultRealm = REALM, watchSetup = false) {
   const [account, setAccount] = useState<Account>();
   const [pending, setPending] = useState<WalletPending | null>(readPending);
   const [creation, setCreation] = useState<Creation | null>(readCreation);
@@ -449,6 +449,18 @@ export function useWallet(onConfirmed: () => void, defaultRealm = REALM) {
   useEffect(() => {
     if (!busy) void restoreAccount();
   }, [busy]);
+  useEffect(() => {
+    if (!watchSetup) return;
+    let active = true;
+    let timer: number;
+    async function refreshSetupAccount() {
+      // Some Adena popup-driven changes do not send a page event.
+      if (document.visibilityState === "visible") await restoreAccount();
+      if (active) timer = window.setTimeout(refreshSetupAccount, 4000);
+    }
+    timer = window.setTimeout(refreshSetupAccount, 4000);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [watchSetup]);
 
   async function submit(calls: IntendedCall[], action: string, clinic: number | undefined, realm: string, batch = false) {
     const previousPending = currentPending.current;
