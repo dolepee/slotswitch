@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { NETWORK, REALM, TRANSFER_REALM, blockLink, deadlineTime, evaluate, hasBookingCalendars, hasBookingConfirmation, hasRecoveryWorkspace, localTime, parseReservation, readBookingConfirmed, readClinic, readProposal, readReceipt, readRecoverySchedule, readRoster, readTip, shortAddress } from "./chain.ts";
-import type { Clinic, Proposal, Receipt, Reservation } from "./chain.ts";
+import { NETWORK, REALM, TRANSFER_REALM, blockLink, deadlineTime, evaluate, hasBookingCalendars, hasBookingConfirmation, hasRecoveryWorkspace, localTime, parseReservation, readBookingConfirmed, readClinic, readProposal, readReceipt, readRecoverySchedule, readRoster, readRosterWithConfirmations, readTip, shortAddress } from "./chain.ts";
+import type { Clinic, Proposal, Receipt, Reservation, RosterReservation } from "./chain.ts";
 import { clinicHref, clinicLabel, proposalHref, transferRoot } from "./routes.ts";
 import { ReceiptApprovals } from "./ReceiptApprovals.tsx";
 import { recoveryHandoffHref, recoveryStatusHref } from "./Recovery.status.ts";
@@ -12,7 +12,7 @@ import { BulkSetup } from "./BulkSetup.tsx";
 
 type PendingMember = { id: number; address: string; alias: string; proposer: string };
 type ClinicData = {
-  clinic: Clinic; roster: Reservation[]; chainTime: number; proposal?: Proposal; receipt?: Receipt; pendingMembers: PendingMember[];
+  clinic: Clinic; roster: RosterReservation[]; chainTime: number; proposal?: Proposal; receipt?: Receipt; pendingMembers: PendingMember[];
 };
 
 export { clinicHref, proposalHref } from "./routes.ts";
@@ -132,13 +132,16 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
   const [retry, setRetry] = useState(0);
+  const supportsConfirmation = hasBookingConfirmation(realm);
   useEffect(() => {
     let alive = true;
     let poll: number;
     async function read() {
       try {
+        const rosterRead = supportsConfirmation && !proposalId
+          ? readRosterWithConfirmations(id, realm).catch(() => readRoster(id, realm)) : readRoster(id, realm);
         const [clinic, roster, proposal, tip, pendingMembers] = await Promise.all([
-          readClinic(id, realm), readRoster(id, realm), proposalId ? readProposal(id, proposalId, realm) : undefined, readTip(),
+          readClinic(id, realm), rosterRead, proposalId ? readProposal(id, proposalId, realm) : undefined, readTip(),
           hasBookingCalendars(realm) && !proposalId ? readPendingMembers(id, realm) : [],
         ]);
         const receipt = proposal?.state === "settled" ? await readReceipt(id, proposal.id, realm) : undefined;
@@ -150,7 +153,7 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
     }
     void read();
     return () => { alive = false; window.clearTimeout(poll); };
-  }, [id, proposalId, refresh, realm, retry]);
+  }, [id, proposalId, refresh, realm, retry, supportsConfirmation]);
 
   if (!data) return <section className="panel narrow" aria-live="polite">
     <h1>{error ? "Clinic unavailable" : "Opening clinic"}</h1>
@@ -162,6 +165,8 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
   const deskIndex = deskFilter === "a" ? 0 : deskFilter === "b" ? 1 : undefined;
   const appointments = roster.filter(item => deskIndex === undefined || item.issuer === clinic.issuers[deskIndex])
     .sort((left, right) => left.start - right.start || left.id - right.id);
+  const confirmationsUnavailable = supportsConfirmation && appointments.some(item =>
+    item.active && item.holder && (error || item.holderConfirmed === undefined));
   const address = wallet.account?.address;
   const myBooking = roster.find(item => item.active && item.holder === address);
   const isDesk = Boolean(address && clinic.issuers.includes(address));
@@ -250,17 +255,25 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
             <a aria-current={deskIndex === 0 ? "page" : undefined} href={clinicHref(id, realm) + "?desk=a"}>Desk A</a>
             <a aria-current={deskIndex === 1 ? "page" : undefined} href={clinicHref(id, realm) + "?desk=b"}>Desk B</a>
           </nav>}
-          {hasBookingConfirmation(realm) && clinic.accepted && <p className="caption">
-            The roster shows desk assignments. Teams confirm separately to reserve their time across clinics.
+          {supportsConfirmation && clinic.accepted && <p className="caption">
+            {confirmationsUnavailable ? "Team confirmation status is unavailable. The roster shows desk assignments." :
+              "Teams confirm their assigned appointments to reserve those times across clinics."}
           </p>}
-          {appointments.length ? <div className="roster-list">{appointments.map(item => <div className="roster-row" key={item.id}>
-            <div className="roster-time">{localTime(item.start)}<small>WAT</small></div>
-            <div><strong>{item.alias || "Open appointment"}</strong><span>{deskLabel(clinic, item.issuer)} · Appointment #{item.id}</span></div>
-            <span className={`tag ${item.active && item.holder && !hasBookingConfirmation(realm) ? "confirmed" : ""}`}>
-              {!item.active ? "Canceled" : !item.holder ? item.start > chainTime ? "Available" : "Past slot" :
-                hasBookingConfirmation(realm) ? "Assigned" : "Confirmed"}</span>
-          </div>)}</div> : <p className="muted">{clinic.accepted ? deskIndex === undefined ? "Neither desk has issued an appointment yet." : "This desk has no appointments yet." :
-            "Appointments appear after both desks have accepted the clinic."}</p>}
+          {appointments.length ? <div className="roster-list">{appointments.map(item => {
+            const holderConfirmed = error ? undefined : item.holderConfirmed;
+            const confirmed = item.active && item.holder && (!supportsConfirmation || holderConfirmed === true);
+            let label = "Canceled";
+            if (item.active && !item.holder) label = item.start > chainTime ? "Available" : "Past slot";
+            else if (item.active && !supportsConfirmation) label = "Confirmed";
+            else if (item.active) label = holderConfirmed === undefined ? "Assigned" : holderConfirmed ? "Confirmed by team" : "Unconfirmed";
+            return <div className="roster-row" key={item.id}>
+              <div className="roster-time">{localTime(item.start)}<small>WAT</small></div>
+              <div><strong>{item.alias || "Open appointment"}</strong><span>{deskLabel(clinic, item.issuer)} · Appointment #{item.id}</span></div>
+              <span className={`tag ${confirmed ? "confirmed" : ""}`}>{label}</span>
+            </div>;
+          })}</div> : <p className="muted">{!clinic.accepted ? "Appointments appear after both desks have accepted the clinic." :
+            supportsConfirmation ? deskIndex === undefined ? "No active appointments." : "This desk has no active appointments." :
+              deskIndex === undefined ? "Neither desk has issued an appointment yet." : "This desk has no appointments yet."}</p>}
         </section>
         {hasBookingCalendars(realm) && clinic.accepted && <RosterHistory clinic={clinic} realm={realm} />}
         {isDesk && !readOnly && <DeskPanel clinic={clinic} roster={roster} wallet={wallet} realm={realm}

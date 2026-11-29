@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { decodeResponse, evaluate, normalHash, parseClinic, parseProposal, parseReceipt, parseReservation, readOnyxBalance, readTip } from "../src/chain.ts";
+import { CONSENT_REALM, RECOVERY_REALM, decodeResponse, evaluate, normalHash, parseClinic, parseProposal, parseReceipt, parseReservation, readOnyxBalance, readRosterWithConfirmations, readTip } from "../src/chain.ts";
 
 const reads = JSON.parse(readFileSync(new URL("./fixtures/gnodev-reads.json", import.meta.url), "utf8"));
 const read = (query) => decodeResponse(reads[query]);
@@ -59,6 +59,37 @@ test("normalizes the Adena base64 hash for committed Onyx lookup", () => {
 const balanceAddress = "g1e6gxg5tvc55mwsn7t7dymmlasratv7mkv0rap2";
 const bankResponse = (base) => Response.json({ result: { response: { Height: "0", ResponseBase: base } } });
 const encodeCoins = (coins) => Buffer.from(JSON.stringify(coins)).toString("base64");
+
+test("reads exact V5 roster confirmation in one query and rejects mismatched status data", async t => {
+  const state = reads["Roster(1)"];
+  const flags = [true, false, false, true].map(value => ({
+    T: { value: "4" }, N: Buffer.from([Number(value)]).toString("base64"),
+  }));
+  let receivedFlags = flags;
+  const fetch = t.mock.method(globalThis, "fetch", async input => {
+    const url = new URL(input);
+    const expression = Buffer.from(url.searchParams.get("data").slice(2), "hex").toString("utf8");
+    assert.ok(expression.startsWith(CONSENT_REALM + "."));
+    assert.ok(expression.includes("Roster(1)"));
+    assert.ok(expression.includes("BookingConfirmed(1,row.ID,row.Revision)"));
+    const payload = { results: [{ V: { "@type": "/gno.StructValue", Fields: [
+      state.results[0], { V: { "@type": "/gno.ArrayValue", List: receivedFlags } },
+    ] } }] };
+    return bankResponse({ Data: encodeCoins(payload) });
+  });
+
+  const roster = await readRosterWithConfirmations(1, CONSENT_REALM);
+  assert.deepEqual(roster, read("Roster(1)").map(parseReservation).map((booking, index) =>
+    booking.active && booking.holder ? { ...booking, holderConfirmed: [true, false, false, true][index] } : booking));
+  assert.equal(fetch.mock.callCount(), 1);
+  receivedFlags = flags.slice(1);
+  await assert.rejects(readRosterWithConfirmations(1, CONSENT_REALM), /invalid roster confirmation view/);
+  receivedFlags = [flags[0], flags[1], { T: { value: "32" } }, flags[3]];
+  await assert.rejects(readRosterWithConfirmations(1, CONSENT_REALM), /Expected Gno boolean/);
+  await assert.rejects(readRosterWithConfirmations(1, RECOVERY_REALM), /Invalid clinic/);
+  await assert.rejects(readRosterWithConfirmations(0, CONSENT_REALM), /Invalid clinic/);
+  assert.equal(fetch.mock.callCount(), 3);
+});
 
 test("reads the exact native Onyx balance and distinguishes genuine zero", async t => {
   let coins = "537472ugnot";
