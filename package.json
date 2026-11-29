@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "test:sdk:v4": "python3 scripts/local_sdk_v4.py",
+    "verify:onyx": "node scripts/verify-recovery-example.mjs"
   },
   "dependencies": {
     "react": "^19.2.0",

@@ -2,6 +2,8 @@
 
 SlotSwitch gives two independently operated mentor desks a shared roster. Each desk issues its own appointments, each affected team approves its exact move, and one settlement updates every affected booking. Both desks can inspect the same receipt or open their own view of the roster.
 
+For the submission description, a short recording script and an independent trial protocol, see [the submission](docs/SUBMISSION.md), [demo guide](docs/DEMO.md) and [user trial](docs/USER_TRIAL.md). The published clinic examples are synthetic testnet rehearsals. They demonstrate working software and signed transactions; independent operational adoption has not been established.
+
 ## Try it
 
 - Try the [Clinic #10 recovery replay](https://slotswitch.dolepee.com/example?scenario=clinic-10) without a wallet. Use the recorded availability from before settlement, compare zero pair matches with a four-team rotation, and open the matching Onyx receipt. Changes to availability stay in the browser. The [separate nine-request example](https://slotswitch.dolepee.com/example) compares swaps and rotations against a coordinator with permission to edit both calendars.
@@ -62,14 +64,19 @@ export GNOROOT=/absolute/path/to/gno
 (cd realm-v3 && gno test -root-dir "$GNOROOT" .)
 (cd realm-v4 && gno test -root-dir "$GNOROOT" .)
 python3 scripts/local_sdk.py
+python3 scripts/local_sdk_v4.py
 ```
 
-The signed harness runs a loopback Gno node and creates disposable accounts. Its report defaults to `.artifacts/`. It covers the independent desk acceptance, two-team and three-team exchanges, stale proposals, approval revocation, exclusive expiry, and receipt stability.
+The original signed harness targets V1 and covers desk acceptance, two-team and three-team exchanges, stale proposals, approval revocation, exclusive expiry, and receipt stability. The V4 harness targets the current application: two desk accounts, twelve bookings, four holder approvals, final `ApproveAndSettle`, eight unchanged bookings and the confirmed receipt. Both start a loopback Gno node with disposable accounts, remove their temporary signing keys and save reports in `.artifacts/` by default. Set `SLOTSWITCH_REPORT_DIR` to choose another report directory.
+
+The release workflow runs the frontend tests and V4 production build, the V4 interpreter tests and the signed V4 lifecycle. It downloads the pinned release tools and verifies their checksums. Public RPC availability is kept separate from these local checks.
 
 ## Deployment
 
 Build with `VITE_SLOTSWITCH_V4=true npm run build` and upload `dist/` to Cloudflare Pages. `public/_redirects` serves direct links. The app preserves the earlier versions’ roster and receipt URLs.
 
-The original source matches [Onyx upload block 1,404,834](https://rpc.onyx.testnets.gno.land/block?height=1404834). The seven runtime files in `realm-v3/` match [Onyx upload block 1,458,368](https://rpc.onyx.testnets.gno.land/block?height=1458368), and `realm-v4/` matches [Onyx upload block 1,479,019](https://rpc.onyx.testnets.gno.land/block?height=1479019). Run `node scripts/verify-onyx.mjs` for the replay or `node scripts/verify-recovery-example.mjs` to verify both recovery examples, including Clinic #10’s four signed moves, its eight unchanged appointments and the zero-pair comparison. The scripts read committed Onyx evidence for synthetic clinic appointments.
+The original source matches [Onyx upload block 1,404,834](https://rpc.onyx.testnets.gno.land/block?height=1404834). The seven runtime files in `realm-v3/` match [Onyx upload block 1,458,368](https://rpc.onyx.testnets.gno.land/block?height=1458368), and `realm-v4/` matches [Onyx upload block 1,479,019](https://rpc.onyx.testnets.gno.land/block?height=1479019).
+
+Run `npm run verify:onyx` to verify both recovery examples, including Clinic #10's four signed moves, its eight unchanged appointments and the zero-pair comparison. The check uses the immutable receipt, recorded availability and current revision-one state; it does not claim a historical VM snapshot or independent users. Run `node scripts/verify-onyx.mjs` for the original replay. Both checks are read only and describe synthetic clinic appointments.
 
 Built with [Gno](https://github.com/gnolang/gno), [Adena](https://adena.app/), [React](https://react.dev/) and [Vite](https://vite.dev/).
