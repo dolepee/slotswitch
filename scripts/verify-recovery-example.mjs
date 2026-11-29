@@ -6,7 +6,7 @@ import { recoveryApprovalHistory } from "../src/recoveryApprovalHistory.ts";
 import { readTransfer, readTransferReceipt } from "../src/transferChain.ts";
 
 const fixture = JSON.parse(await readFile(new URL("../public/recovery-example.json", import.meta.url), "utf8"));
-const { clinic, snapshot, roster, preferences, settlements, refusals, crossClinicSettlements = [], crossClinicRefusal, duringClinic } = fixture;
+const { clinic, snapshot, roster, preferences, settlements, refusals, crossClinicSettlements = [], crossClinicRefusal } = fixture;
 assert.equal(fixture.chain, NETWORK);
 assert.equal(fixture.realm, REALM);
 assert.equal(fixture.synthetic, true);
@@ -127,8 +127,9 @@ if (crossClinicRefusal) {
   assert.match(result.error, /^A booking changed\./);
 }
 
-if (duringClinic) {
-  const { clinic: id, proposal: proposalID, opened, middleApprovals, earlyRefusal, finalSigner, unchanged, calendarRefusal } = duringClinic;
+async function verifyDuringClinic(record) {
+  const evidence = record.duringClinic;
+  const { clinic: id, proposal: proposalID, opened, middleApprovals, finalSigner } = evidence;
   const [current, exact, receipt, roster, { block }] = await Promise.all([
     readClinic(id, RECOVERY_REALM), readProposal(id, proposalID, RECOVERY_REALM),
     readReceipt(id, proposalID, RECOVERY_REALM), readRoster(id, RECOVERY_REALM), rpc("block", { height: opened.height }),
@@ -137,28 +138,23 @@ if (duringClinic) {
   assert.equal(block.header.chain_id, NETWORK);
   assert.equal(Number(block.header.height), opened.height);
   assert.ok(current.start <= openedAt && openedAt <= receipt.time && receipt.time < current.cutoff);
-  assert.deepEqual([exact.state, exact.moves.length, receipt.height], ["settled", 4, duringClinic.height]);
-  assert.equal(recoveryApprovalHistory(fixture, RECOVERY_REALM, exact, receipt)?.length, 5);
+  assert.deepEqual([exact.state, exact.moves.length, receipt.height], ["settled", 4, evidence.height]);
+  assert.equal(recoveryApprovalHistory(record, RECOVERY_REALM, exact, receipt)?.length, id === 1 ? 5 : 4);
   assert.ok(exact.moves.every(move => move.approved));
   assert.ok(exact.moves.some(move => move.holder === finalSigner));
   assert.deepEqual(receipt.before, exact.moves.map(move => move.gives));
   const argumentsForCycle = [id, ...receipt.before.map(slot => slot.id), ...receipt.before.map(slot => slot.revision), exact.expiry];
-  assert.ok(calendarRefusal.height < opened.height);
-  const conflict = await verifiedCall(calendarRefusal, receipt.before[0].holder, "ProposeCycle", argumentsForCycle, RECOVERY_REALM);
-  assert.match(conflict.error, /^A holder has an overlapping appointment\./);
   const proposed = await verifiedCall(opened, receipt.before[0].holder, "ProposeCycle", argumentsForCycle, RECOVERY_REALM);
   assert.equal(proposed.error, undefined);
   assert.equal(proposed.returnID, proposalID);
-  const rejected = await verifiedCall(earlyRefusal, earlyRefusal.signer, "ApproveAndSettle", [id, proposalID], RECOVERY_REALM);
-  assert.match(rejected.error, /^Another team’s approval is still missing\./);
   assert.deepEqual(new Set([receipt.before[0].holder, ...middleApprovals.map(item => item.signer), finalSigner]),
     new Set(exact.moves.map(move => move.holder)));
   assert.equal(middleApprovals.length, 2);
   for (const approval of middleApprovals) {
-    assert.ok(approval.height > opened.height && approval.height < duringClinic.height);
+    assert.ok(approval.height > opened.height && approval.height < evidence.height);
     assert.equal((await verifiedCall(approval, approval.signer, "Approve", [id, proposalID, true], RECOVERY_REALM)).error, undefined);
   }
-  const settled = await verifiedCall(duringClinic, finalSigner, "ApproveAndSettle", [id, proposalID], RECOVERY_REALM);
+  const settled = await verifiedCall(evidence, finalSigner, "ApproveAndSettle", [id, proposalID], RECOVERY_REALM);
   assert.equal(settled.error, undefined);
   for (const [index, before] of receipt.before.entries()) {
     const prior = receipt.before[(index + 3) % 4];
@@ -167,10 +163,45 @@ if (duringClinic) {
     assert.deepEqual(receipt.after[index], after);
     assert.deepEqual(roster.find(slot => slot.id === after.id), after);
   }
-  assert.ok(unchanged.revision === 1 && receipt.before.every(slot => slot.id !== unchanged.id));
-  assert.deepEqual(roster.find(slot => slot.id === unchanged.id), unchanged);
+  return { receipt, roster, openedAt, argumentsForCycle };
 }
 
-console.log(`Onyx recovery example verified: ${roster.length} initial Issue calls, 8 of 9 matched versus 4 of 9 with pairs, ` +
-  `${settlements.length} settlements, ${refusals.length} expected refusals, ${crossClinicSettlements.length} V3 receipts` +
-  `${duringClinic ? ", one V4 four-team rotation after opening and its rejected early settlement" : ""}.`);
+assert.deepEqual([fixture.duringClinic.clinic, fixture.duringClinic.proposal], [1, 1]);
+const { calendarRefusal, opened, earlyRefusal, unchanged } = fixture.duringClinic;
+const original = await verifyDuringClinic(fixture);
+assert.ok(calendarRefusal.height < opened.height);
+const conflict = await verifiedCall(calendarRefusal, original.receipt.before[0].holder, "ProposeCycle",
+  original.argumentsForCycle, RECOVERY_REALM);
+assert.match(conflict.error, /^A holder has an overlapping appointment\./);
+const rejected = await verifiedCall(earlyRefusal, earlyRefusal.signer, "ApproveAndSettle",
+  [fixture.duringClinic.clinic, fixture.duringClinic.proposal], RECOVERY_REALM);
+assert.match(rejected.error, /^Another team’s approval is still missing\./);
+assert.ok(unchanged.revision === 1 && original.receipt.before.every(slot => slot.id !== unchanged.id));
+assert.deepEqual(original.roster.find(slot => slot.id === unchanged.id), unchanged);
+
+const hosted = JSON.parse(await readFile(new URL("../public/hosted-recovery-proof.json", import.meta.url), "utf8"));
+assert.deepEqual([hosted.duringClinic.clinic, hosted.duringClinic.proposal], [10, 1]);
+const featured = await verifyDuringClinic(hosted);
+const replay = hosted.replay;
+assert.deepEqual(replay.snapshot, { ...hosted.duringClinic.opened, time: featured.openedAt });
+assert.equal(replay.preferences.length, 4);
+assert.ok(replay.preferences.every(preference => preference.kind === "needs-move"));
+const recovered = findRecoveryPlan(replay.roster, replay.preferences, { chainTime: featured.openedAt, maxCycleSize: 4 });
+assert.deepEqual([recovered.optimal.rescued, recovered.pairOnly.rescued], [4, 0]);
+assert.deepEqual(recovered.optimal.cycles.map(cycle => cycle.slots), [featured.receipt.before]);
+
+// The immutable receipt supplies the old values for the changed bookings.
+// The other eight have never changed, as shown by their on-chain revisions.
+assert.equal(featured.roster.length, 12);
+const beforeById = new Map(featured.receipt.before.map(slot => [slot.id, slot]));
+const reconstructed = featured.roster.map(slot => {
+  const before = beforeById.get(slot.id);
+  if (before) return before;
+  assert.equal(slot.revision, 1);
+  return slot;
+});
+assert.deepEqual(replay.roster, reconstructed);
+
+console.log(`Onyx recovery verified: ${roster.length} initial Issue calls, 8 of 9 matched versus 4 of 9 with pairs, ` +
+  `${settlements.length} settlements, ${refusals.length} expected refusals, ${crossClinicSettlements.length} V3 receipts, ` +
+  "the V4 early-settlement refusal, and Clinic #10’s four approvals, four recovered bookings and eight unchanged bookings.");
