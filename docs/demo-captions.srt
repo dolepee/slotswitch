@@ -1,0 +1,98 @@
+1
+00:00:00,000 --> 00:00:03,000
+A mentor clinic is fully booked.
+
+2
+00:00:03,000 --> 00:00:08,000
+Four teams need another time, but no pair can
+swap.
+
+3
+00:00:08,000 --> 00:00:12,000
+SlotSwitch finds an exchange they can all
+approve.
+
+4
+00:00:12,000 --> 00:00:18,346
+This is a synthetic twelve booking rehearsal
+recorded on Onyx testnet.
+
+5
+00:00:18,346 --> 00:00:22,385
+The availability supports one four team
+rotation.
+
+6
+00:00:22,385 --> 00:00:27,000
+Pairwise swaps match none of the four requests.
+
+7
+00:00:27,000 --> 00:00:33,857
+Remove Team Two's time from Team One's
+availability and the exchange disappears.
+
+8
+00:00:33,857 --> 00:00:37,857
+Restore it and all four can move.
+
+9
+00:00:37,857 --> 00:00:43,000
+These edits affect only the replay in my
+browser.
+
+10
+00:00:43,000 --> 00:00:47,071
+Here is the actual recorded settlement.
+
+11
+00:00:47,071 --> 00:00:51,143
+Each team approved its exact replacement.
+
+12
+00:00:51,143 --> 00:00:57,929
+The final approval moved all four bookings in
+one transaction.
+
+13
+00:00:57,929 --> 00:01:02,000
+The other eight appointments stayed unchanged.
+
+14
+00:01:02,000 --> 00:01:11,000
+These are links to the committed approvals, not
+new signatures being performed in this
+recording.
+
+15
+00:01:11,000 --> 00:01:16,400
+The original bookings held through the first
+three approvals.
+
+16
+00:01:16,400 --> 00:01:20,000
+The fourth approval completed the exchange.
+
+17
+00:01:20,000 --> 00:01:28,708
+Both desks read their updated rosters from the
+same committed block.
+
+18
+00:01:28,708 --> 00:01:39,000
+Each desk controls its own appointments, and
+every affected team authorizes its move.
+
+19
+00:01:39,000 --> 00:01:44,107
+SlotSwitch is for desks that agree to honor this
+shared roster.
+
+20
+00:01:44,107 --> 00:01:48,286
+The public app, realm and source are available
+now.
+
+21
+00:01:48,286 --> 00:01:52,000
+Independent clinic adoption is still to be
+tested.

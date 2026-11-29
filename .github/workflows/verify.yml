@@ -1,0 +1,72 @@
+name: Verify release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+        env:
+          VITE_SLOTSWITCH_V4: 'true'
+
+  current-realm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pinned Gno test tools
+        env:
+          GNO_COMMIT: fc79041f4cd1a7b3ed4b316dc5ac14162eb78730
+          GNO_RELEASE: https://github.com/gnolang/gno/releases/download/v1.8.0-rc.1
+        run: |
+          set -euo pipefail
+          tool_dir="$RUNNER_TEMP/slotswitch-gno"
+          mkdir -p "$tool_dir/bin" "$tool_dir/src"
+          curl --fail --location --retry 2 --max-time 120 "$GNO_RELEASE/gno_linux_amd64" -o "$tool_dir/bin/gno"
+          curl --fail --location --retry 2 --max-time 120 "$GNO_RELEASE/gnokey_linux_amd64" -o "$tool_dir/bin/gnokey"
+          curl --fail --location --retry 2 --max-time 120 "$GNO_RELEASE/gnodev_linux_amd64" -o "$tool_dir/bin/gnodev"
+          python3 - "$tool_dir" <<'PY'
+          import hashlib, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          expected = {
+              "gno": "3bd1ba8771eee682d3cb82b079c5bc464345efbfcbf85cbd0d3e8b0e10659c4c",
+              "gnokey": "cd66b953213e3f7a1c8d62282769aa94bddc6cceb98ddf35c87e3d5e398b57b2",
+              "gnodev": "9c84301475adf5aaf6b58b5c45ea1a3b0b879e2dd39d9dbb4b88dcb076916b09",
+          }
+          for name, digest in expected.items():
+              path = root / "bin" / name
+              if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                  raise SystemExit("Release checksum mismatch: " + name)
+              path.chmod(0o755)
+          PY
+          curl --fail --location --retry 2 --max-time 120 "https://github.com/gnolang/gno/archive/$GNO_COMMIT.tar.gz" -o "$tool_dir/source.tar.gz"
+          tar -xzf "$tool_dir/source.tar.gz" --strip-components=1 -C "$tool_dir/src"
+          printf 'GNOROOT=%s\n' "$tool_dir/src" >> "$GITHUB_ENV"
+          printf 'SLOTSWITCH_GNOKEY=%s\n' "$tool_dir/bin/gnokey" >> "$GITHUB_ENV"
+          printf 'SLOTSWITCH_GNODEV=%s\n' "$tool_dir/bin/gnodev" >> "$GITHUB_ENV"
+          printf '%s\n' "$tool_dir/bin" >> "$GITHUB_PATH"
+      - name: Test V4 realm
+        working-directory: realm-v4
+        run: gno test -root-dir "$GNOROOT" .
+      - name: Reproduce the signed V4 lifecycle
+        run: python3 scripts/local_sdk_v4.py

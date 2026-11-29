@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { NETWORK, REALM, RECOVERY_REALM, deadlineTime, localTime, readClinic, readProposal, readRecoverySchedule, readRoster, readTip } from "./chain.ts";
 import type { Clinic, Reservation } from "./chain.ts";
@@ -7,6 +7,8 @@ import { findRecoveryPlan } from "./recovery.ts";
 import type { RecoveryPreference } from "./recovery.ts";
 import { answerKey, handoffChanges, isBookingRef, isCurrent, isPreference, makeHandoff, maxHandoffBytes, mergeHandoff, readHandoff, refFor, reviewHandoff } from "./Recovery.handoff.ts";
 import type { AvailabilityHandoff, BookingRef, SavedAvailability } from "./Recovery.handoff.ts";
+import { applyAvailabilityEdit, boundedAvailability, withAvailabilityLock } from "./Recovery.availability.ts";
+import type { AvailabilityEdit } from "./Recovery.availability.ts";
 import { maxStatusProposals, readStatusLink, readTrackedExchanges, recoveryHandoffHref, recoveryStatusHref, recoveryTrackingKey, saveTrackedExchanges } from "./Recovery.status.ts";
 import { ShareLink } from "./Recovery.ShareLink.tsx";
 import { RecoveryStatus } from "./RecoveryStatus.tsx";
@@ -52,11 +54,14 @@ function readLink(clinic: number, realm: string): RecoveryLink | null | undefine
   return null;
 }
 
-function readPreferences(clinic: number, realm: string): SavedAvailability[] {
-  try {
-    const saved = JSON.parse(localStorage.getItem(storageKey(clinic, realm)) ?? "[]");
-    return Array.isArray(saved) ? saved.slice(0, 12).filter(isPreference) : [];
-  } catch { return []; }
+function storedPreferences(clinic: number, realm: string, eligible: Reservation[]): SavedAvailability[] {
+  const saved = JSON.parse(localStorage.getItem(storageKey(clinic, realm)) ?? "[]");
+  return boundedAvailability(saved, eligible);
+}
+
+function readPreferences(clinic: number, realm: string, eligible: Reservation[], fallback: SavedAvailability[] = []): SavedAvailability[] {
+  try { return storedPreferences(clinic, realm, eligible); }
+  catch { return fallback; }
 }
 
 function linkFor(clinicId: number, realm: string, link: RecoveryLink) {
@@ -147,11 +152,12 @@ function ExchangeSteps({ slots, clinic }: { slots: Reservation[]; clinic: Clinic
 
 function HandoffPanel({ data, eligible, saved, hasFreshRead, onImport }: {
   data: RecoveryData; eligible: Reservation[]; saved: SavedAvailability[]; hasFreshRead: boolean;
-  onImport: (answers: RecoveryPreference[], reviewedReplacements: ReadonlyMap<number, string>) => number;
+  onImport: (answers: RecoveryPreference[], reviewedReplacements: ReadonlyMap<number, string>) => Promise<number>;
 }) {
   const { clinic, realm } = data;
   const [file, setFile] = useState<AvailabilityHandoff>();
   const [reading, setReading] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [replacements, setReplacements] = useState(new Map<number, string>());
   const review = file && reviewHandoff(file, eligible);
@@ -188,18 +194,21 @@ function HandoffPanel({ data, eligible, saved, hasFreshRead, onImport }: {
     } finally { setReading(false); }
   }
 
-  function apply() {
-    if (!review || !count) return;
-    const imported = onImport(review.answers, replacements);
-    if (imported < count) {
-      setFeedback(imported ? `Imported ${imported}. Review any answers that changed before applying more.` :
-        "The saved answers changed. Review them again before applying replacements.");
+  async function apply() {
+    if (!review || !count || importing || !hasFreshRead) return;
+    setImporting(true);
+    try {
+      const imported = await onImport(review.answers, replacements);
+      if (imported < count) {
+        setFeedback(imported ? `Imported ${imported}. Review any answers that changed before applying more.` :
+          "The saved answers changed. Review them again before applying replacements.");
+        setReplacements(new Map());
+        return;
+      }
+      setFile(undefined);
       setReplacements(new Map());
-      return;
-    }
-    setFile(undefined);
-    setReplacements(new Map());
-    setFeedback(`Imported ${imported} ${imported === 1 ? "answer" : "answers"}.`);
+      setFeedback(`Imported ${imported} ${imported === 1 ? "answer" : "answers"}.`);
+    } finally { setImporting(false); }
   }
 
   return <details className="panel recovery-handoff">
@@ -207,7 +216,7 @@ function HandoffPanel({ data, eligible, saved, hasFreshRead, onImport }: {
     <p className="muted">Share the file privately with the other desk. Anyone with it can read the selected times. Teams still approve their moves on Onyx.</p>
     <div className="recovery-handoff-controls">
       <button type="button" className="button secondary" onClick={download} disabled={!hasFreshRead || !canExport}>Download availability</button>
-      <label>Open handoff file<input type="file" accept=".json,application/json" onChange={openFile} disabled={!hasFreshRead || reading} /></label>
+      <label>Open handoff file<input type="file" accept=".json,application/json" onChange={openFile} disabled={!hasFreshRead || reading || importing} /></label>
     </div>
     {feedback && <p className="caption" role="status">{feedback}</p>}
     {review && <div className="recovery-handoff-review" aria-labelledby="handoff-review-heading">
@@ -240,7 +249,7 @@ function HandoffPanel({ data, eligible, saved, hasFreshRead, onImport }: {
           </li>;
         })}
       </ul>}
-      {changes.length > 0 && <button type="button" className="button primary" onClick={apply} disabled={!hasFreshRead || !count}>
+      {changes.length > 0 && <button type="button" className="button primary" onClick={apply} disabled={!hasFreshRead || !count || importing}>
         Import {count} {count === 1 ? "answer" : "answers"}
       </button>}
     </div>}
@@ -252,12 +261,20 @@ function RecoveryPlanner({ data, hasFreshRead, response, tracked }: {
 }) {
   const { clinic, realm, chainTime } = data;
   const eligible = availableSlots(data);
-  const [preferences, setPreferences] = useState<SavedAvailability[]>(() => readPreferences(clinic.id, realm));
+  const [preferences, setPreferences] = useState<SavedAvailability[]>(() => readPreferences(clinic.id, realm, eligible));
   const [selected, setSelected] = useState(eligible[0]?.id);
   const [feedback, setFeedback] = useState("");
   const [showRequest, setShowRequest] = useState(false);
   const [sharing, setSharing] = useState<number>();
   const [responseReviewed, setResponseReviewed] = useState(false);
+  const [changedElsewhere, setChangedElsewhere] = useState(false);
+  const [conflict, setConflict] = useState<AvailabilityEdit>();
+  const [availabilityBusy, setAvailabilityBusy] = useState(false);
+  const [editorRevision, setEditorRevision] = useState(0);
+  const [tabOnly, setTabOnly] = useState(!navigator.locks?.request);
+  const answersRef = useRef(preferences);
+  const availabilityOperation = useRef(false);
+  const tabOnlyRef = useRef(tabOnly);
   const responseSlot = response && eligible.find(slot => isCurrent(response, slot));
   const currentAnswer = responseSlot && preferences.find(entry => isCurrent(entry, responseSlot));
   const editing = eligible.find(slot => slot.id === selected) ?? eligible[0];
@@ -274,30 +291,96 @@ function RecoveryPlanner({ data, hasFreshRead, response, tracked }: {
   }, 0);
   const requested = validPreferences.filter(entry => entry.kind === "needs-move").length;
 
-  function persist(next: SavedAvailability[], text: string) {
-    setPreferences(next);
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === storageKey(clinic.id, realm) || event.key === null) setChangedElsewhere(true);
+    };
+    // Notify without replacing the form's initial answer or its unsaved edits.
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [clinic.id, realm]);
+
+  async function modifyAnswers<T>(operation: (saved: SavedAvailability[], commit: (next: SavedAvailability[], text: string) => void) => T) {
+    if (availabilityOperation.current) return;
+    availabilityOperation.current = true;
+    setAvailabilityBusy(true);
     try {
-      localStorage.setItem(storageKey(clinic.id, realm), JSON.stringify(next));
-      setFeedback(text);
-    } catch { setFeedback([text, "This browser is keeping changes for the current tab only."].filter(Boolean).join(" ")); }
+      return await withAvailabilityLock(storageKey(clinic.id, realm), tabOnlyRef.current ? undefined : navigator.locks,
+        shared => {
+          let persistent = shared;
+          let saved = answersRef.current;
+          if (persistent) {
+            try { saved = storedPreferences(clinic.id, realm, eligible); }
+            catch { persistent = false; }
+          }
+          const commit = (next: SavedAvailability[], text: string) => {
+            next = boundedAvailability(next, eligible);
+            if (persistent) {
+              try { localStorage.setItem(storageKey(clinic.id, realm), JSON.stringify(next)); }
+              catch { persistent = false; }
+            }
+            answersRef.current = next;
+            setPreferences(next);
+            setChangedElsewhere(false);
+            tabOnlyRef.current = !persistent;
+            setTabOnly(!persistent);
+            setFeedback(text);
+          };
+          return operation(saved, commit);
+        });
+    } catch {
+      setFeedback("The answer could not be saved. Your current edits are still here.");
+    } finally {
+      availabilityOperation.current = false;
+      setAvailabilityBusy(false);
+    }
+  }
+
+  function loadSavedAnswers() {
+    if (availabilityOperation.current) return;
+    const saved = readPreferences(clinic.id, realm, eligible, answersRef.current);
+    answersRef.current = saved;
+    setPreferences(saved);
+    setEditorRevision(value => value + 1);
+    setConflict(undefined);
+    setChangedElsewhere(false);
+    setFeedback("Loaded the latest saved answers.");
+  }
+
+  async function changeAnswer(edit: AvailabilityEdit) {
+    const slot = eligible.find(candidate => candidate.id === edit.slotId);
+    if (!hasFreshRead || !slot || (edit.next && !isCurrent(edit.next, slot))) return;
+    await modifyAnswers((saved, commit) => {
+      const merged = applyAvailabilityEdit(saved, edit);
+      if (!merged.applied) {
+        setConflict({ ...edit, reviewed: merged.current });
+        setFeedback("");
+        return;
+      }
+      setConflict(undefined);
+      commit(merged.answers, `Availability ${edit.next ? "saved" : "cleared"} for ${slot.alias}.`);
+      if (edit.next?.origin === "reply" && response && answerKey(edit.next) === answerKey(response)) {
+        setSelected(response.slotId);
+        setResponseReviewed(true);
+        history.replaceState(null, "", plannerHref(clinic.id, realm));
+      }
+    });
   }
 
   function save(entry: RecoveryPreference, origin: NonNullable<SavedAvailability["origin"]> = "organizer") {
     const slot = eligible.find(candidate => isCurrent(entry, candidate));
     if (!hasFreshRead || !slot) return;
-    persist([...preferences.filter(existing => existing.slotId !== entry.slotId), { ...entry, origin }], `Availability saved for ${slot.alias}.`);
+    void changeAnswer({ slotId: entry.slotId, reviewed: preferences.find(existing => existing.slotId === entry.slotId), next: { ...entry, origin } });
   }
 
-  function importAnswers(answers: RecoveryPreference[], replacements: ReadonlyMap<number, string>) {
+  async function importAnswers(answers: RecoveryPreference[], replacements: ReadonlyMap<number, string>) {
     if (!hasFreshRead) return 0;
-    let saved = preferences;
-    try {
-      if (localStorage.getItem(storageKey(clinic.id, realm)) !== null) saved = readPreferences(clinic.id, realm);
-    } catch { /* A blocked storage API leaves the current tab's state as the source. */ }
-    const merged = mergeHandoff(answers, saved, replacements);
-    if (merged.added) persist(merged.answers, "");
-    else setPreferences(saved);
-    return merged.added;
+    return await modifyAnswers((saved, commit) => {
+      const merged = mergeHandoff(answers, saved, replacements);
+      if (merged.added) commit(merged.answers, "");
+      else { answersRef.current = saved; setPreferences(saved); }
+      return merged.added;
+    }) ?? 0;
   }
 
   if (!eligible.length) return <section className="panel">
@@ -317,13 +400,28 @@ function RecoveryPlanner({ data, hasFreshRead, response, tracked }: {
           {currentAnswer && <div><dt>Saved availability</dt><dd>{availabilitySummary(clinic, eligible, currentAnswer)}</dd></div>}
           <div><dt>Shared reply</dt><dd>{availabilitySummary(clinic, eligible, response)}</dd></div>
         </dl>
-        <button type="button" className="button primary" disabled={!hasFreshRead} onClick={() => {
-          save(response, "reply");
-          setSelected(response.slotId);
-          setResponseReviewed(true);
-          history.replaceState(null, "", plannerHref(clinic.id, realm));
-        }}>{currentAnswer ? "Replace saved availability" : "Use this reply"}</button>
+        <button type="button" className="button primary" disabled={!hasFreshRead || availabilityBusy}
+          onClick={() => save(response, "reply")}>{currentAnswer ? "Replace saved availability" : "Use this reply"}</button>
       </> : <p className="muted">That team’s appointment changed after the link was made. Ask for availability against the current appointment.</p>}
+    </section>}
+    {tabOnly && <p className="notice" role="status">Availability changes are kept in this tab only because shared browser storage could not be coordinated. Download availability before closing this tab.</p>}
+    {changedElsewhere && <section className="notice recovery-calendar-status" role="status">
+      <span>Saved availability changed in another tab. Your current edits are still here. Loading saved answers replaces those edits.</span>
+      <button type="button" className="button secondary" disabled={availabilityBusy} onClick={loadSavedAnswers}>Load saved answers</button>
+    </section>}
+    {conflict && <section className="panel recovery-import" aria-labelledby="availability-conflict-heading">
+      <h2 id="availability-conflict-heading">Review the changed answer</h2>
+      <p>Availability for {eligible.find(slot => slot.id === conflict.slotId)?.alias || "this team"} changed in another tab. Your attempted change has not been saved.</p>
+      <dl className="recovery-reply-review">
+        <div><dt>Latest saved answer</dt><dd>{conflict.reviewed ? availabilitySummary(clinic, eligible, conflict.reviewed) : "No saved answer"}</dd></div>
+        <div><dt>Your attempted change</dt><dd>{conflict.next ? availabilitySummary(clinic, eligible, conflict.next) : "Clear the saved answer"}</dd></div>
+      </dl>
+      <div className="button-row">
+        <button type="button" className="button primary" disabled={!hasFreshRead || availabilityBusy} onClick={() => changeAnswer(conflict)}>
+          {conflict.next ? "Save my reviewed answer" : "Clear the reviewed answer"}
+        </button>
+        <button type="button" className="button secondary" disabled={availabilityBusy} onClick={loadSavedAnswers}>Keep latest saved answers</button>
+      </div>
     </section>}
     <div className="recovery-workspace" id="recovery-availability" tabIndex={-1}>
       <section className="panel recovery-roster" aria-labelledby="recovery-roster-title">
@@ -337,6 +435,7 @@ function RecoveryPlanner({ data, hasFreshRead, response, tracked }: {
               <button type="button" aria-pressed={editing?.id === slot.id} onClick={() => {
                 setSelected(slot.id);
                 setShowRequest(false);
+                setConflict(undefined);
               }}>
                 <span><strong>{slot.alias}</strong><small>{slotLabel(clinic, slot)}{entry && isCurrent(entry, slot) &&
                   ` · ${entry.origin === "reply" ? "Shared reply" : entry.origin === "organizer" ? "Organizer entry" :
@@ -350,21 +449,21 @@ function RecoveryPlanner({ data, hasFreshRead, response, tracked }: {
       {editing && <section className="panel recovery-editor" aria-labelledby="recovery-editor-title">
         <div className="panel-heading"><h2 id="recovery-editor-title">{editing.alias}</h2><span className="caption">{slotLabel(clinic, editing)}</span></div>
         <p className="muted">Record the team’s availability or send them a reply link. Availability stays in your planning browser.</p>
-        <fieldset className="recovery-editor-controls" disabled={!hasFreshRead}>
-          <AvailabilityForm key={`${editing.id}:${editing.revision}:${editingPreference?.kind}:${editingPreference?.acceptableSlotIds.join(",")}`}
+        <fieldset className="recovery-editor-controls" disabled={!hasFreshRead || availabilityBusy}>
+          <AvailabilityForm key={`${editorRevision}:${editing.id}:${editing.revision}:${editingPreference?.kind}:${editingPreference?.acceptableSlotIds.join(",")}`}
             slot={editing} data={data} initial={editingPreference} onSave={save} />
           <div className="recovery-editor-footer">
             {showRequest ? <ShareLink key={editing.id} value={linkFor(clinic.id, realm, { request: refFor(editing) })} label="Copy availability request" /> :
               <button type="button" className="button secondary" onClick={() => setShowRequest(true)}>Get availability link</button>}
             {editingPreference && <button type="button" className="button secondary" onClick={() =>
-              persist(preferences.filter(entry => entry.slotId !== editing.id), `Availability cleared for ${editing.alias}.`)}>Clear availability</button>}
+              changeAnswer({ slotId: editing.id, reviewed: editingPreference })}>Clear availability</button>}
           </div>
         </fieldset>
         <p className="caption" role="status">{feedback}</p>
       </section>}
     </div>
     {realm === RECOVERY_REALM && <HandoffPanel data={data} eligible={eligible} saved={preferences}
-      hasFreshRead={hasFreshRead} onImport={importAnswers} />}
+      hasFreshRead={hasFreshRead && !availabilityBusy} onImport={importAnswers} />}
     <section className="panel recovery-results" id="recovery-plan" tabIndex={-1} aria-labelledby="recovery-plan-title">
       <div className="panel-heading recovery-result-heading">
         <div><h2 id="recovery-plan-title">Recovery plan</h2>
