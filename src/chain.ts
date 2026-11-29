@@ -40,6 +40,7 @@ type Decoded = null | string | number | boolean | Decoded[];
 export type Reservation = {
   id: number; issuer: string; holder: string; alias: string; start: number; revision: number; active: boolean;
 };
+export type RosterReservation = Reservation & { holderConfirmed?: boolean };
 export type Clinic = {
   id: number; issuers: string[]; accepted: boolean; revision: number;
   start: number; end: number; cutoff: number; teams: { address: string; alias: string }[];
@@ -274,6 +275,24 @@ export async function evaluate(expression: string, realm = REALM, height?: numbe
 export const readClinic = async (id: number, realm = REALM) => parseClinic(await evaluate(`Clinic(${id})`, realm));
 export const readRoster = async (id: number, realm = REALM, height?: number) =>
   list(await evaluate(`Roster(${id})`, realm, height)).map(parseReservation);
+export async function readRosterWithConfirmations(clinic: number, realm: string): Promise<RosterReservation[]> {
+  if (!hasBookingConfirmation(realm) || !Number.isSafeInteger(clinic) || clinic < 1) {
+    throw new ChainError("Invalid clinic for appointment confirmation.");
+  }
+  // Roster is bounded to 32 active appointments by the realm. Its rows and
+  // their exact confirmation flags are read from one committed VM state.
+  const view = "struct{Roster []ReservationView; Confirmed []bool}";
+  const [rows, flags] = array(await evaluate(`func() ${view} {
+    rows := Roster(${clinic}); confirmed := make([]bool, len(rows));
+    for i, row := range rows { if row.Active && row.Holder != "" { confirmed[i] = BookingConfirmed(${clinic},row.ID,row.Revision) } };
+    return ${view}{rows,confirmed}
+  }()`, realm));
+  const roster = list(rows).map(parseReservation);
+  const confirmations = list(flags).map(boolean);
+  if (confirmations.length !== roster.length || roster.length > 32) throw new ChainError("Onyx returned an invalid roster confirmation view.");
+  return roster.map((booking, index) => booking.active && booking.holder
+    ? { ...booking, holderConfirmed: confirmations[index] } : booking);
+}
 export async function readBookingConfirmed(clinic: number, booking: Reservation, realm: string) {
   if (!hasBookingConfirmation(realm)) throw new ChainError("This clinic does not support team confirmation.");
   if ([clinic, booking.id, booking.revision].some(value => !Number.isSafeInteger(value) || value < 1)) {
