@@ -252,7 +252,8 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
           {appointments.length ? <div className="roster-list">{appointments.map(item => <div className="roster-row" key={item.id}>
             <div className="roster-time">{localTime(item.start)}<small>WAT</small></div>
             <div><strong>{item.alias || "Open appointment"}</strong><span>{deskLabel(clinic, item.issuer)} · Appointment #{item.id}</span></div>
-            <span className={`tag ${item.active && item.holder ? "confirmed" : ""}`}>{!item.active ? "Canceled" : item.holder ? "Confirmed" : "Available"}</span>
+            <span className={`tag ${item.active && item.holder ? "confirmed" : ""}`}>
+              {!item.active ? "Canceled" : item.holder ? "Confirmed" : item.start > chainTime ? "Available" : "Past slot"}</span>
           </div>)}</div> : <p className="muted">{clinic.accepted ? deskIndex === undefined ? "Neither desk has issued an appointment yet." : "This desk has no appointments yet." :
             "Appointments appear after both desks have accepted the clinic."}</p>}
         </section>

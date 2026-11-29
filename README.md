@@ -79,6 +79,6 @@ Build with `VITE_SLOTSWITCH_V4=true npm run build` and upload `dist/` to Cloudfl
 
 The original source matches [Onyx upload block 1,404,834](https://rpc.onyx.testnets.gno.land/block?height=1404834). The seven runtime files in `realm-v3/` match [Onyx upload block 1,458,368](https://rpc.onyx.testnets.gno.land/block?height=1458368), and `realm-v4/` matches [Onyx upload block 1,479,019](https://rpc.onyx.testnets.gno.land/block?height=1479019).
 
-Run `npm run verify:onyx` to verify both recovery examples, including Clinic #10's four signed moves, its eight unchanged appointments and the zero-pair comparison. The check uses the immutable receipt, recorded availability and current revision-one state; it does not claim a historical VM snapshot or independent users. Run `node scripts/verify-onyx.mjs` for the original replay. Both checks are read only and describe synthetic clinic appointments.
+Run `npm run verify:onyx` to verify both recovery examples, including Clinic #10's two original issuing batches, four signed approvals, unchanged appointments, and zero-pair comparison. The verifier compares the original signed appointments and immutable receipt with the current roster. The planning comparison uses recorded availability. Run `node scripts/verify-onyx.mjs` for the original replay. Both checks are read only and describe synthetic clinic appointments.
 
 Built with [Gno](https://github.com/gnolang/gno), [Adena](https://adena.app/), [React](https://react.dev/) and [Vite](https://vite.dev/).

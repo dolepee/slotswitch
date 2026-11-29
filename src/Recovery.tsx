@@ -556,7 +556,6 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead, tracked, updateTra
   const isMatchingProposal = knownProposal?.matches === true && Boolean(activeProposal || knownProposal.state === "settled");
   const findingProposal = proposalId !== undefined && !knownProposal;
   const existingOpenProposal = opener && activeProposal && !isMatchingProposal;
-  const verificationClock = realm === RECOVERY_REALM ? undefined : data.chainTime;
   const confirmedHref = proposalId === undefined ? undefined : proposalHref(clinic.id, proposalId, realm);
 
   useEffect(() => {
@@ -582,7 +581,7 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead, tracked, updateTra
       setFailedProposal(undefined);
     }).catch(() => { if (active) setFailedProposal(proposalId); });
     return () => { active = false; };
-  }, [clinic.id, plan, proposalCheck, proposalId, realm, verificationClock]);
+  }, [clinic.id, data.chainTime, plan, proposalCheck, proposalId, realm]);
 
   async function openProposal() {
     if (checking || !canPropose || !wallet.ready || index < 0 || findingProposal || isMatchingProposal ||
