@@ -6,3 +6,8 @@ dist/
 __pycache__/
 *.log
 .artifacts/
+docs/DEMO.md
+docs/SUBMISSION.md
+docs/USER_TRIAL.md
+docs/demo-captions.srt
+docs/demo-voiceover.txt

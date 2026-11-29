@@ -626,10 +626,12 @@ function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead, readOnl
     proposal.moves.some(({ gives }) => gives.id === slot.id &&
       (gives.holder !== slot.holder || gives.active !== slot.active || gives.revision !== slot.revision))) : [];
   const [copied, setCopied] = useState("");
+  const shareApproval = realm === RECOVERY_REALM && open;
   async function share() {
     try {
-      await navigator.clipboard.writeText(location.href);
-      setCopied("Proposal link copied.");
+      const url = shareApproval ? new URL(proposalHref(clinic.id, proposal.id, realm), location.origin).href : location.href;
+      await navigator.clipboard.writeText(url);
+      setCopied(shareApproval ? "Approval link copied." : "Proposal link copied.");
     } catch { setCopied("Copy this page’s address to share it."); }
   }
   return <section className="panel">
@@ -689,7 +691,7 @@ function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead, readOnl
       </button>}
       {!readOnly && (open || blocked) && owner && <button type="button" className="button secondary" disabled={!canSign}
         onClick={() => wallet.send("Withdraw", [clinic.id, proposal.id], "Proposal withdrawal", clinic.id)}>Withdraw proposal</button>}
-      <button className="button secondary" type="button" onClick={share}>Copy link</button>
+      <button className="button secondary" type="button" onClick={share}>{shareApproval ? "Copy approval link" : "Copy link"}</button>
       {realm === RECOVERY_REALM && !readOnly && <a className="button secondary"
         href={recoveryHandoffHref(clinic.id, realm, proposal.id, location.origin)}>Track in recovery workspace</a>}
       <span className="caption" role="status">{copied}</span>

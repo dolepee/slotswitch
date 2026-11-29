@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { blockLink, deadlineTime, localTime, readProposal } from "./chain.ts";
+import { deadlineTime, localTime, readProposal } from "./chain.ts";
 import type { Clinic, Proposal, Reservation } from "./chain.ts";
 import { clinicHref, proposalHref } from "./routes.ts";
 import { maxStatusProposals, proposalIdFromLink, readRecoveryStatusSnapshot, recoveryStatusHref } from "./Recovery.status.ts";
@@ -27,13 +27,12 @@ function ExchangeStatus({ proposal, unavailable }: { proposal?: Proposal; unavai
   </>;
 }
 
-function ConfirmedDeskRosters({ clinic, realm, roster, height, unavailable }: {
-  clinic: Clinic; realm: string; roster: Reservation[]; height: number; unavailable: boolean;
+function ConfirmedDeskRosters({ clinic, realm, roster, chainTime, unavailable }: {
+  clinic: Clinic; realm: string; roster: Reservation[]; chainTime: number; unavailable: boolean;
 }) {
   return <div className="recovery-status-rosters">
     <div><h3>Desk rosters</h3><p className="caption">
-      {unavailable ? "Last confirmed roster at " : "Confirmed at "}
-      <a href={blockLink(height)}>Onyx block {height.toLocaleString("en-US")}</a>.
+      {unavailable ? "Last successful Onyx check" : "Read together on Onyx"} · {deadlineTime(chainTime)}
     </p></div>
     <div className="recovery-status-desks">
       {clinic.issuers.slice(0, 2).map((address, index) => {
@@ -77,7 +76,8 @@ export function RecoveryStatus(props: {
       try {
         const next = await readRecoveryStatusSnapshot(clinic.id, realm, ids);
         if (active) {
-          setSnapshot(previous => previous && previous.height > next.height ? previous : next);
+          setSnapshot(previous => previous && previous.chainTime > next.chainTime &&
+            previous.proposals.length === ids.length && previous.proposals.every((proposal, index) => proposal.id === ids[index]) ? previous : next);
           setUnavailable(false);
         }
       } catch {
@@ -160,7 +160,7 @@ export function RecoveryStatus(props: {
       {!sharedIds && <p className="caption">Copy a new link when the list of exchanges changes.</p>}
     </div>}
     {ids.length > 0 && (snapshot ? <ConfirmedDeskRosters clinic={clinic} realm={realm} roster={snapshot.roster}
-      height={snapshot.height} unavailable={unavailable} />
-      : <p className="caption" role="status">{unavailable ? "Both desk rosters could not refresh. Try refreshing the status." : "Checking both desk rosters at the same Onyx block…"}</p>)}
+      chainTime={snapshot.chainTime} unavailable={unavailable} />
+      : <p className="caption" role="status">{unavailable ? "Both desk rosters could not refresh. Try refreshing the status." : "Reading approvals and both desk rosters together on Onyx…"}</p>)}
   </section>;
 }

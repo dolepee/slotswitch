@@ -270,8 +270,8 @@ export async function evaluate(expression: string, realm = REALM, height?: numbe
 export const readClinic = async (id: number, realm = REALM) => parseClinic(await evaluate(`Clinic(${id})`, realm));
 export const readRoster = async (id: number, realm = REALM, height?: number) =>
   list(await evaluate(`Roster(${id})`, realm, height)).map(parseReservation);
-export async function readRecoverySchedule(id: number, realm = RECOVERY_REALM): Promise<RecoverySchedule> {
-  const [clinicValue, rosterValue, timeValue, conflictsValue] = array(await evaluate(`RecoverySchedule(${id})`, realm));
+function parseRecoverySchedule(id: number, snapshot: Decoded): RecoverySchedule {
+  const [clinicValue, rosterValue, timeValue, conflictsValue] = array(snapshot);
   const clinic = parseClinic(clinicValue);
   const roster = list(rosterValue).map(parseReservation);
   const chainTime = number(timeValue);
@@ -290,6 +290,25 @@ export async function readRecoverySchedule(id: number, realm = RECOVERY_REALM): 
     return { fromId, fromRevision, toId, toRevision };
   });
   return { clinic, roster, chainTime, conflicts };
+}
+export async function readRecoverySchedule(id: number, realm = RECOVERY_REALM): Promise<RecoverySchedule> {
+  return parseRecoverySchedule(id, await evaluate(`RecoverySchedule(${id})`, realm));
+}
+
+export async function readRecoveryView(clinic: number, realm: string, ids: readonly number[]) {
+  if (!Number.isSafeInteger(clinic) || clinic < 1 || !ids.length || ids.length > 12 || new Set(ids).size !== ids.length ||
+    ids.some(id => !Number.isSafeInteger(id) || id < 1)) throw new ChainError("Invalid recovery references.");
+  const selected = ids.map(id => `Proposal(${clinic},${id})`).join(",");
+  // A single VM query evaluates every read against the same state. Onyx's
+  // qeval endpoint does not guarantee the caller's requested historical height.
+  const [calendar, exchanges] = array(await evaluate(
+    `struct{Schedule RecoveryScheduleView; Exchanges []ProposalView}{RecoverySchedule(${clinic}), []ProposalView{${selected}}}`, realm));
+  const { roster, chainTime } = parseRecoverySchedule(clinic, calendar);
+  const proposals = list(exchanges).map(parseProposal);
+  if (proposals.length !== ids.length || proposals.some((proposal, index) => proposal.clinic !== clinic || proposal.id !== ids[index])) {
+    throw new ChainError("Onyx returned an unexpected recovery proposal.");
+  }
+  return { roster, proposals, chainTime };
 }
 export const readProposal = async (clinic: number, id: number, realm = REALM, height?: number) =>
   parseProposal(await evaluate(`Proposal(${clinic},${id})`, realm, height));

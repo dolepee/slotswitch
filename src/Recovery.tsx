@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ChangeEvent, FormEvent } from "react";
+import type { ChangeEvent, FormEvent, ReactNode } from "react";
 import { NETWORK, REALM, RECOVERY_REALM, deadlineTime, localTime, readClinic, readProposal, readRecoverySchedule, readRoster, readTip } from "./chain.ts";
 import type { Clinic, Reservation } from "./chain.ts";
 import { clinicHref, clinicLabel, proposalHref } from "./routes.ts";
@@ -13,7 +13,7 @@ import { maxStatusProposals, readStatusLink, readTrackedExchanges, recoveryHando
 import { ShareLink } from "./Recovery.ShareLink.tsx";
 import { RecoveryStatus } from "./RecoveryStatus.tsx";
 import { RecoveryTeamSummary, RecoveryWorkspace } from "./RecoveryWorkspace.tsx";
-import type { Wallet } from "./wallet.ts";
+import { lastProposal, type Wallet } from "./wallet.ts";
 import "./recovery.css";
 
 type RecoveryLink = { request: BookingRef } | { response: RecoveryPreference } | { plan: BookingRef[] } | { status: number[] } | { track: number };
@@ -22,6 +22,7 @@ type RecoveryData = { clinic: Clinic; roster: Reservation[]; chainTime: number; 
 const plannerHref = (clinic: number, realm: string) => clinicHref(clinic, realm) + "/recovery";
 const storageKey = (clinic: number, realm: string) => `slotswitch-availability:${realm}:${clinic}`;
 const maxCycleSize = (realm: string): 3 | 4 => realm === RECOVERY_REALM ? 4 : 3;
+const proposedOpener = (plan: readonly BookingRef[]) => plan.reduce((first, ref) => ref.slotId < first.slotId ? ref : first);
 const edgeKey = (fromId: number, fromRevision: number, toId: number, toRevision: number) =>
   `${fromId}:${fromRevision}>${toId}:${toRevision}`;
 const hasConflict = (data: RecoveryData, from: Reservation, to: Reservation) =>
@@ -467,25 +468,34 @@ function RecoveryPlanner({ data, hasFreshRead, response, tracked }: {
     <section className="panel recovery-results" id="recovery-plan" tabIndex={-1} aria-labelledby="recovery-plan-title">
       <div className="panel-heading recovery-result-heading">
         <div><h2 id="recovery-plan-title">Recovery plan</h2>
-          <p className="muted">{requested ? "Review the moves and let one of the teams open each exchange." : "Record an availability request to find exchanges."}</p></div>
+          <p className="muted">{!requested ? "Record an availability request to find exchanges." : realm === RECOVERY_REALM ?
+            "Send each proposal invite to the team named below." : "Review the moves and let one of the teams open each exchange."}</p></div>
         {requested > 0 && plan && <p role="status" className="recovery-score"><strong>Plan covers {plan.optimal.rescued} of {requested} requests</strong>
           <span>{plan.pairOnly.rescued} with pairs alone</span></p>}
       </div>
       {plan && Boolean(conflictCount) && <p className="caption">The plan excludes {conflictCount} {conflictCount === 1 ? "move that overlaps" : "moves that overlap"} with other confirmed bookings.</p>}
       {requested > 0 && plan && !plan.optimal.cycles.length && <p className="notice">There’s no compatible exchange yet. Check the unmatched requests below.</p>}
       <div className="recovery-cycles">
-        {plan?.optimal.cycles.map(cycle => <article key={cycle.slots.map(slot => slot.id).join("-")} className="recovery-cycle">
-          <div className="panel-heading"><h3>{cycle.slots.length === 2 ? "Two-team swap" : cycle.slots.length === 3 ? "Three-team rotation" : "Four-team rotation"}</h3>
-            <span className="caption">{cycle.rescued} {cycle.rescued === 1 ? "request" : "requests"} matched</span></div>
-          <ExchangeSteps slots={cycle.slots} clinic={clinic} />
-          {hasFreshRead && (sharing === cycle.slots[0].id ?
-            <ShareLink key={cycle.slots.map(slot => `${slot.id}:${slot.revision}`).join("-")}
-              value={linkFor(clinic.id, realm, { plan: cycle.slots.map(refFor) })} label="Copy exchange link" /> :
-            <div className="button-row">
-              <a href={linkFor(clinic.id, realm, { plan: cycle.slots.map(refFor) })} className="button secondary">Review exchange</a>
-              <button type="button" className="button secondary" onClick={() => setSharing(cycle.slots[0].id)}>Share exchange</button>
-            </div>)}
-        </article>)}
+        {plan?.optimal.cycles.map(cycle => {
+          const refs = cycle.slots.map(refFor);
+          const opener = realm === RECOVERY_REALM && cycle.slots.find(slot => slot.id === proposedOpener(refs).slotId);
+          const invite = linkFor(clinic.id, realm, { plan: refs });
+          return <article key={cycle.slots.map(slot => slot.id).join("-")} className="recovery-cycle">
+            <div className="panel-heading"><h3>{cycle.slots.length === 2 ? "Two-team swap" : cycle.slots.length === 3 ? "Three-team rotation" : "Four-team rotation"}</h3>
+              <span className="caption">{cycle.rescued} {cycle.rescued === 1 ? "request" : "requests"} matched</span></div>
+            <ExchangeSteps slots={cycle.slots} clinic={clinic} />
+            {opener && <p className="caption"><strong>{opener.alias} opens the proposal.</strong> The other teams use its confirmed approval link.</p>}
+            {hasFreshRead && (sharing === cycle.slots[0].id ?
+              <ShareLink key={cycle.slots.map(slot => `${slot.id}:${slot.revision}`).join("-")}
+                value={invite} label={opener ? `Copy proposal invite for ${opener.alias}` : "Copy exchange link"} /> :
+              <div className="button-row">
+                <a href={invite} className="button secondary">Review exchange</a>
+                <button type="button" className="button secondary" onClick={() => setSharing(cycle.slots[0].id)}>
+                  {opener ? "Get proposal invite" : "Share exchange"}
+                </button>
+              </div>)}
+          </article>;
+        })}
       </div>
       {plan && plan.unresolved.length > 0 && <div className="recovery-unmatched"><h3>Still needs a time</h3>
         <ul>{plan.unresolved.map(slot => <li key={slot.id}>{slot.alias} <span>{slotLabel(clinic, slot)}</span></li>)}</ul></div>}
@@ -519,7 +529,9 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead, tracked, updateTra
 }) {
   const [notice, setNotice] = useState("");
   const [checking, setChecking] = useState(false);
-  const [confirmed, setConfirmed] = useState<{ id: number; matches: boolean }>();
+  const [confirmed, setConfirmed] = useState<{ id: number; matches: boolean; state: string; expiry: number }>();
+  const [failedProposal, setFailedProposal] = useState<number>();
+  const [proposalCheck, setProposalCheck] = useState(0);
   const { clinic, realm } = data;
   const findSlots = (snapshot: RecoveryData) => {
     const available = availableSlots(snapshot);
@@ -530,10 +542,22 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead, tracked, updateTra
   const overlapping = slots && overlappingMoves(data, slots);
   const canPropose = hasFreshRead && calendarChecked(data) && !overlapping?.length;
   const index = slots?.findIndex(slot => slot.holder === wallet.account?.address) ?? -1;
-  const proposalId = wallet.creation?.kind === "proposal" && wallet.creation.clinic === clinic.id &&
+  const opener = realm === RECOVERY_REALM ? proposedOpener(plan) : undefined;
+  const openerName = opener && slots?.find(slot => slot.id === opener.slotId)?.alias;
+  const isOpener = Boolean(opener && opener.holder === wallet.account?.address);
+  const createdProposalId = wallet.creation?.kind === "proposal" && wallet.creation.clinic === clinic.id &&
     (wallet.creation.realm ?? REALM) === realm ? wallet.creation.id : undefined;
-  const isMatchingProposal = confirmed?.id === proposalId && confirmed?.matches;
-  const findingProposal = proposalId !== undefined && confirmed?.id !== proposalId;
+  const savedProposalId = opener && isOpener && wallet.account?.chainId === NETWORK
+    ? lastProposal(opener.holder, clinic.id, realm) : undefined;
+  const proposalId = createdProposalId ?? savedProposalId;
+  const knownProposal = confirmed?.id === proposalId ? confirmed : undefined;
+  const activeProposal = knownProposal && (knownProposal.state === "open" || knownProposal.state === "blocked") &&
+    data.chainTime < knownProposal.expiry;
+  const isMatchingProposal = knownProposal?.matches === true && Boolean(activeProposal || knownProposal.state === "settled");
+  const findingProposal = proposalId !== undefined && !knownProposal;
+  const existingOpenProposal = opener && activeProposal && !isMatchingProposal;
+  const verificationClock = realm === RECOVERY_REALM ? undefined : data.chainTime;
+  const confirmedHref = proposalId === undefined ? undefined : proposalHref(clinic.id, proposalId, realm);
 
   useEffect(() => {
     if (realm === RECOVERY_REALM && isMatchingProposal && proposalId !== undefined && !tracked.includes(proposalId)) {
@@ -554,13 +578,15 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead, tracked, updateTra
           return isCurrent(ref, move.gives) && move.holder === ref.holder && move.receives.holder === ref.holder &&
             move.receives.id === destination.slotId && move.receives.revision === destination.slotRevision + 1;
         });
-      setConfirmed({ id: proposalId, matches });
-    }).catch(() => { /* Retry on the next confirmed roster read. */ });
+      setConfirmed({ id: proposalId, matches, state: proposal.state, expiry: proposal.expiry });
+      setFailedProposal(undefined);
+    }).catch(() => { if (active) setFailedProposal(proposalId); });
     return () => { active = false; };
-  }, [clinic.id, data.chainTime, plan, proposalId, realm]);
+  }, [clinic.id, plan, proposalCheck, proposalId, realm, verificationClock]);
 
   async function openProposal() {
-    if (checking || !canPropose || !wallet.ready || index < 0) return;
+    if (checking || !canPropose || !wallet.ready || index < 0 || findingProposal || isMatchingProposal ||
+        existingOpenProposal || (opener && !isOpener)) return;
     setChecking(true);
     setNotice("");
     try {
@@ -592,6 +618,38 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead, tracked, updateTra
     finally { setChecking(false); }
   }
 
+  let nextAction: ReactNode;
+  if (!isMatchingProposal && slots) {
+    if (existingOpenProposal && confirmedHref) {
+      nextAction = <>
+        <p className="muted">You have another open proposal in this clinic. Complete or withdraw it to open this exchange.</p>
+        <a className="button secondary" href={confirmedHref}>Review your open proposal</a>
+      </>;
+    } else if (findingProposal && failedProposal === proposalId && opener) {
+      nextAction = <>
+        <p className="muted" role="status">Onyx could not check your saved proposal.</p>
+        <button className="button secondary" type="button" onClick={() => {
+          setFailedProposal(undefined);
+          setProposalCheck(count => count + 1);
+        }}>Retry proposal check</button>
+      </>;
+    } else if (findingProposal) {
+      nextAction = <p className="muted" role="status">Checking the last confirmed proposal.</p>;
+    } else if (wallet.account?.chainId === NETWORK && opener && !isOpener) {
+      nextAction = <p className="muted" role="status">{index >= 0 ?
+        `Ask your organizer for the confirmed approval link after ${openerName} opens the proposal.` :
+        `Only the wallet enrolled as ${openerName} can open this proposal invite in SlotSwitch.`}</p>;
+    } else if (canPropose && wallet.account?.chainId !== NETWORK) {
+      nextAction = <button className="button secondary" type="button" onClick={wallet.connect} disabled={wallet.busy}>
+        {openerName ? `Connect the ${openerName} wallet` : "Connect Adena to propose"}</button>;
+    } else if (canPropose && index >= 0) {
+      nextAction = <button type="button" className="button primary" disabled={!wallet.ready || checking} onClick={openProposal}>
+        {checking ? "Checking appointments…" : opener ? "Propose and approve my move" : "Create proposal"}</button>;
+    } else if (canPropose) {
+      nextAction = <p className="muted">One of the teams listed above can create the proposal.</p>;
+    }
+  }
+
   return <section className="panel narrow recovery-request">
     <h2>{isMatchingProposal ? "The exact proposal is on Onyx" : slots ? "Review the exact exchange" :
       data.chainTime >= clinic.cutoff ? "The exchange window has closed" : "One of these bookings changed"}</h2>
@@ -599,27 +657,23 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead, tracked, updateTra
       {index >= 0 && wallet.account?.chainId === NETWORK && <RecoveryTeamSummary clinic={clinic}
         current={slots[index]} proposed={slots[(index + 1) % slots.length]} cutoff={proposalDeadline(data, slots)} />}
       <ExchangeSteps slots={slots} clinic={clinic} />
-      <p className="muted">{realm === RECOVERY_REALM ?
-        "Creating the proposal approves your own move. Every other team approves its exact move before settlement." :
-        "Each team must approve this exact plan before the appointments move."}</p>
+      <p className="muted">{isMatchingProposal ?
+        "Each team approves its exact move on the confirmed proposal." : openerName ?
+          `${openerName} opens this proposal and approves their move. The other teams approve from the confirmed approval link.` :
+          "Each team must approve this exact plan before the appointments move."}</p>
       {(index < 0 || wallet.account?.chainId !== NETWORK) && <p className="caption">Approval cutoff {deadlineTime(proposalDeadline(data, slots))}</p>}
       {Boolean(overlapping?.length) && <div className="notice" role="status">
         <strong>Another booking overlaps with this exchange</strong>
         <ul className="recovery-conflicting-teams">{overlapping?.map(slot => <li key={slot.id}>{slot.alias}</li>)}</ul>
       </div>}
-      <div className="button-row">
-        {isMatchingProposal ? null : findingProposal ? <p className="muted" role="status">Checking the last confirmed proposal.</p> :
-          !canPropose ? null : wallet.account?.chainId !== NETWORK ?
-            <button className="button secondary" type="button" onClick={wallet.connect} disabled={wallet.busy}>Connect Adena to propose</button> :
-            index >= 0 ? <button type="button" className="button primary" disabled={!wallet.ready || checking} onClick={openProposal}>
-              {checking ? "Checking appointments…" : realm === RECOVERY_REALM ? "Propose and approve my move" : "Create proposal"}</button> :
-              <p className="muted">One of the teams listed above can create the proposal.</p>}
-      </div>
+      {nextAction && <div className="button-row">{nextAction}</div>}
     </> : !isMatchingProposal && <p className="muted">Ask your organizer to rerun the plan with the current roster.</p>}
-    {isMatchingProposal && proposalId !== undefined && <>
-      <a className="button primary" href={proposalHref(clinic.id, proposalId, realm)} onClick={wallet.clearCreation}>Open confirmed proposal</a>
-      {realm === RECOVERY_REALM && <ShareLink label="Copy confirmed proposal link"
-        value={new URL(proposalHref(clinic.id, proposalId, realm), location.origin).href} />}
+    {isMatchingProposal && proposalId !== undefined && confirmedHref && <>
+      <a className="button primary" href={confirmedHref} onClick={wallet.clearCreation}>Open confirmed proposal</a>
+      {opener && slots && knownProposal.state === "open" && <>
+        <p className="muted">Send this confirmed approval link to the other teams.</p>
+        <ShareLink label="Copy confirmed approval link" value={new URL(confirmedHref, location.origin).href} />
+      </>}
       {realm === RECOVERY_REALM && <details className="recovery-status-manual" open>
         <summary>Send the exchange back to your organizer</summary>
         <ShareLink label="Copy organizer handoff"
