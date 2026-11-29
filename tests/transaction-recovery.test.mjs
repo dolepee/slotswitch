@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import {
-  NETWORK, REALM, RECOVERY_REALM, RELEASE_REALM, TRANSFER_REALM, findResult, isSlotSwitchRealm, realmForVersion, versionForRealm,
+  CONSENT_REALM, NETWORK, REALM, RECOVERY_REALM, RELEASE_REALM, TRANSFER_REALM, findResult, isSlotSwitchRealm, realmForVersion, versionForRealm,
 } from "../src/chain.ts";
 import { canReviewDismissedRequest, scanDismissedRequest } from "../src/wallet.ts";
 
@@ -43,8 +43,11 @@ const pendingApproval = {
   start: 100, account, action: "Exchange approval", realm: RECOVERY_REALM, method: "Approve", args: ["10", "1", "true"],
 };
 
-test("dismissal review is limited to guarded V4 single requests without evidence of signing", () => {
+test("dismissal review is limited to guarded single requests without evidence of signing", () => {
   assert.equal(canReviewDismissedRequest(pendingApproval), true);
+  const confirm = { ...pendingApproval, method: "ConfirmBooking", args: ["10", "1", "2"] };
+  assert.equal(canReviewDismissedRequest(confirm), false);
+  assert.equal(canReviewDismissedRequest({ ...confirm, realm: CONSENT_REALM }), true);
   for (const constraint of [
     { hash: knownHash }, { candidate: knownHash }, { hadWalletHash: true }, { locatedHeight: 102 }, { hint: 102 },
     { realm: REALM }, { method: "Create", creation: "clinic" }, { calls: [pendingApproval] },
@@ -197,8 +200,8 @@ test("accepts a wallet-edited native storage cap but refuses attached funds or a
 });
 
 test("resolves supported realm versions exactly", () => {
-  assert.deepEqual([1, 2, 3, 4].map(realmForVersion), [REALM, TRANSFER_REALM, RELEASE_REALM, RECOVERY_REALM]);
-  assert.deepEqual([REALM, TRANSFER_REALM, RELEASE_REALM, RECOVERY_REALM, RELEASE_REALM + "/other"].map(versionForRealm), [1, 2, 3, 4, undefined]);
+  assert.deepEqual([1, 2, 3, 4, 5].map(realmForVersion), [REALM, TRANSFER_REALM, RELEASE_REALM, RECOVERY_REALM, CONSENT_REALM]);
+  assert.deepEqual([REALM, TRANSFER_REALM, RELEASE_REALM, RECOVERY_REALM, CONSENT_REALM, RELEASE_REALM + "/other"].map(versionForRealm), [1, 2, 3, 4, 5, undefined]);
   assert.equal(isSlotSwitchRealm(RELEASE_REALM + "/other"), false);
 });
 

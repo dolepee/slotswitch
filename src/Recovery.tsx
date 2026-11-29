@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
-import { NETWORK, REALM, RECOVERY_REALM, deadlineTime, localTime, readClinic, readProposal, readRecoverySchedule, readRoster, readTip } from "./chain.ts";
+import { NETWORK, REALM, deadlineTime, hasRecoveryWorkspace, localTime, readClinic, readProposal, readRecoverySchedule, readRoster, readTip } from "./chain.ts";
 import type { Clinic, Reservation } from "./chain.ts";
 import { clinicHref, clinicLabel, proposalHref } from "./routes.ts";
 import { findRecoveryPlan } from "./recovery.ts";
@@ -21,13 +21,13 @@ type RecoveryData = { clinic: Clinic; roster: Reservation[]; chainTime: number; 
 
 const plannerHref = (clinic: number, realm: string) => clinicHref(clinic, realm) + "/recovery";
 const storageKey = (clinic: number, realm: string) => `slotswitch-availability:${realm}:${clinic}`;
-const maxCycleSize = (realm: string): 3 | 4 => realm === RECOVERY_REALM ? 4 : 3;
+const maxCycleSize = (realm: string): 3 | 4 => hasRecoveryWorkspace(realm) ? 4 : 3;
 const proposedOpener = (plan: readonly BookingRef[]) => plan.reduce((first, ref) => ref.slotId < first.slotId ? ref : first);
 const edgeKey = (fromId: number, fromRevision: number, toId: number, toRevision: number) =>
   `${fromId}:${fromRevision}>${toId}:${toRevision}`;
 const hasConflict = (data: RecoveryData, from: Reservation, to: Reservation) =>
   data.conflicts?.has(edgeKey(from.id, from.revision, to.id, to.revision)) === true;
-const calendarChecked = (data: RecoveryData) => data.realm !== RECOVERY_REALM || data.conflicts !== undefined;
+const calendarChecked = (data: RecoveryData) => !hasRecoveryWorkspace(data.realm) || data.conflicts !== undefined;
 
 function readLink(clinic: number, realm: string): RecoveryLink | null | undefined {
   if (!location.hash) return;
@@ -93,7 +93,7 @@ function overlappingMoves(data: RecoveryData, slots: Reservation[]) {
 }
 
 async function readSchedule(id: number, realm: string): Promise<RecoveryData> {
-  if (realm === RECOVERY_REALM) {
+  if (hasRecoveryWorkspace(realm)) {
     try {
       const { clinic, roster, chainTime, conflicts } = await readRecoverySchedule(id, realm);
       return { clinic, roster, chainTime, realm,
@@ -391,7 +391,7 @@ function RecoveryPlanner({ data, hasFreshRead, response, tracked }: {
   </section>;
 
   return <>
-    {realm === RECOVERY_REALM && <RecoveryWorkspace recorded={validPreferences.length} eligible={eligible.length}
+    {hasRecoveryWorkspace(realm) && <RecoveryWorkspace recorded={validPreferences.length} eligible={eligible.length}
       matched={plan?.optimal.rescued} requested={requested} tracked={tracked} exchangeOpen />}
     {response && !responseReviewed && <section className="panel recovery-import" aria-labelledby="response-heading">
       <h2 id="response-heading">Review shared availability</h2>
@@ -463,12 +463,12 @@ function RecoveryPlanner({ data, hasFreshRead, response, tracked }: {
         <p className="caption" role="status">{feedback}</p>
       </section>}
     </div>
-    {realm === RECOVERY_REALM && <HandoffPanel data={data} eligible={eligible} saved={preferences}
+    {hasRecoveryWorkspace(realm) && <HandoffPanel data={data} eligible={eligible} saved={preferences}
       hasFreshRead={hasFreshRead && !availabilityBusy} onImport={importAnswers} />}
     <section className="panel recovery-results" id="recovery-plan" tabIndex={-1} aria-labelledby="recovery-plan-title">
       <div className="panel-heading recovery-result-heading">
         <div><h2 id="recovery-plan-title">Recovery plan</h2>
-          <p className="muted">{!requested ? "Record an availability request to find exchanges." : realm === RECOVERY_REALM ?
+          <p className="muted">{!requested ? "Record an availability request to find exchanges." : hasRecoveryWorkspace(realm) ?
             "Send each proposal invite to the team named below." : "Review the moves and let one of the teams open each exchange."}</p></div>
         {requested > 0 && plan && <p role="status" className="recovery-score"><strong>Plan covers {plan.optimal.rescued} of {requested} requests</strong>
           <span>{plan.pairOnly.rescued} with pairs alone</span></p>}
@@ -478,7 +478,7 @@ function RecoveryPlanner({ data, hasFreshRead, response, tracked }: {
       <div className="recovery-cycles">
         {plan?.optimal.cycles.map(cycle => {
           const refs = cycle.slots.map(refFor);
-          const opener = realm === RECOVERY_REALM && cycle.slots.find(slot => slot.id === proposedOpener(refs).slotId);
+          const opener = hasRecoveryWorkspace(realm) && cycle.slots.find(slot => slot.id === proposedOpener(refs).slotId);
           const invite = linkFor(clinic.id, realm, { plan: refs });
           return <article key={cycle.slots.map(slot => slot.id).join("-")} className="recovery-cycle">
             <div className="panel-heading"><h3>{cycle.slots.length === 2 ? "Two-team swap" : cycle.slots.length === 3 ? "Three-team rotation" : "Four-team rotation"}</h3>
@@ -542,7 +542,7 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead, tracked, updateTra
   const overlapping = slots && overlappingMoves(data, slots);
   const canPropose = hasFreshRead && calendarChecked(data) && !overlapping?.length;
   const index = slots?.findIndex(slot => slot.holder === wallet.account?.address) ?? -1;
-  const opener = realm === RECOVERY_REALM ? proposedOpener(plan) : undefined;
+  const opener = hasRecoveryWorkspace(realm) ? proposedOpener(plan) : undefined;
   const openerName = opener && slots?.find(slot => slot.id === opener.slotId)?.alias;
   const isOpener = Boolean(opener && opener.holder === wallet.account?.address);
   const createdProposalId = wallet.creation?.kind === "proposal" && wallet.creation.clinic === clinic.id &&
@@ -559,7 +559,7 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead, tracked, updateTra
   const confirmedHref = proposalId === undefined ? undefined : proposalHref(clinic.id, proposalId, realm);
 
   useEffect(() => {
-    if (realm === RECOVERY_REALM && isMatchingProposal && proposalId !== undefined && !tracked.includes(proposalId)) {
+    if (hasRecoveryWorkspace(realm) && isMatchingProposal && proposalId !== undefined && !tracked.includes(proposalId)) {
       updateTracking(proposalId, true);
     }
   }, [isMatchingProposal, proposalId, realm, tracked, updateTracking]);
@@ -606,7 +606,7 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead, tracked, updateTra
       const [first, second, third, fourth] = [...exact.slice(index), ...exact.slice(0, index)];
       const expiry = proposalDeadline(snapshot, exact);
       if (expiry <= snapshot.chainTime) { setNotice("The approval window has closed."); return; }
-      if (realm === RECOVERY_REALM) {
+      if (hasRecoveryWorkspace(realm)) {
         await wallet.send("ProposeCycle", [clinic.id, first.id, second.id, third?.id ?? 0, fourth?.id ?? 0,
           first.revision, second.revision, third?.revision ?? 0, fourth?.revision ?? 0, expiry], "Exchange proposal", clinic.id, realm);
       } else {
@@ -673,7 +673,7 @@ function RecoveryExchange({ data, plan, wallet, hasFreshRead, tracked, updateTra
         <p className="muted">Send this confirmed approval link to the other teams.</p>
         <ShareLink label="Copy confirmed approval link" value={new URL(confirmedHref, location.origin).href} />
       </>}
-      {realm === RECOVERY_REALM && <details className="recovery-status-manual" open>
+      {hasRecoveryWorkspace(realm) && <details className="recovery-status-manual" open>
         <summary>Send the exchange back to your organizer</summary>
         <ShareLink label="Copy organizer handoff"
           value={recoveryHandoffHref(clinic.id, realm, proposalId, location.origin)} />
@@ -741,16 +741,16 @@ export function Recovery({ id, refresh, wallet, realm = REALM, readOnly = false 
   }, [id, refresh, realm, readOnly, checkAgain, showStatus, invalidLink]);
 
   const title = showStatus ? "Recovery status" : link && "request" in link ? "Share your availability" :
-    link && "plan" in link ? "Suggested exchange" : realm === RECOVERY_REALM ? "Recovery workspace" : "Recover the schedule";
-  const clearanceUnavailable = !showStatus && realm === RECOVERY_REALM && data && !error && !calendarChecked(data) && data.chainTime < data.clinic.cutoff;
-  const workspaceStatus = data && !readOnly && !invalidLink && realm === RECOVERY_REALM &&
+    link && "plan" in link ? "Suggested exchange" : hasRecoveryWorkspace(realm) ? "Recovery workspace" : "Recover the schedule";
+  const clearanceUnavailable = !showStatus && hasRecoveryWorkspace(realm) && data && !error && !calendarChecked(data) && data.chainTime < data.clinic.cutoff;
+  const workspaceStatus = data && !readOnly && !invalidLink && hasRecoveryWorkspace(realm) &&
     (!link || "response" in link || "track" in link) && <RecoveryStatus
       clinic={data.clinic} realm={realm} refresh={refresh}
       trackedIds={tracked} incomingId={incomingId} updateTracking={updateTracking} />;
   return <div className="recovery">
     <header className="page-head recovery-head">
       <div><a className="recovery-breadcrumb" href={clinicHref(id, realm)}>← {clinicLabel(id, realm)}</a><h1>{title}</h1>
-        {!link && <p className="muted">{realm === RECOVERY_REALM ?
+        {!link && <p className="muted">{hasRecoveryWorkspace(realm) ?
           "Find swaps and rotations for two to four teams with upcoming appointments, even after the clinic starts." :
           "Find a set of exchanges that gives the most teams an appointment they can attend."}</p>}</div>
       <a href={showStatus ? plannerHref(id, realm) : clinicHref(id, realm)} className="button secondary">

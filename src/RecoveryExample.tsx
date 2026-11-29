@@ -4,6 +4,7 @@ import type { Reservation, TxRef } from "./chain.ts";
 import { findRecoveryPlan } from "./recovery.ts";
 import type { RecoveryCycle, RecoveryPreference } from "./recovery.ts";
 import { coordinatorMatches } from "./recoveryComparison.ts";
+import { v3Enabled, v4Enabled } from "./deployment.ts";
 import "./recovery-example.css";
 
 type Snapshot = TxRef & { time: number };
@@ -38,7 +39,7 @@ type HostedFixture = {
 type ExampleFixture = { hosted: HostedFixture } | { archive: RecoveryFixture };
 const hostedReceipt = "/v4/clinic/10/proposal/1";
 const hostedScenario = "/example?scenario=clinic-10";
-export const recoveryExampleHref = import.meta.env.VITE_SLOTSWITCH_V4 === "true" ? hostedScenario : "/example";
+export const recoveryExampleHref = v4Enabled ? hostedScenario : "/example";
 
 const readFixture = async (signal: AbortSignal): Promise<RecoveryFixture> => {
   const response = await fetch("/recovery-example.json", { signal });
@@ -134,7 +135,7 @@ function RecoveryWorkspace({ fixture }: { fixture: ExampleFixture }) {
     </header>
     {archive && <section className="panel compact example-authority" aria-label="How permissions differ">
       <p>A coordinator who can edit both calendars can apply their assignment directly. SlotSwitch gives each desk control over issuing appointments. Every affected team authorizes its own move, and both desks read the same confirmed roster.</p>
-      {import.meta.env.VITE_SLOTSWITCH_V4 === "true" && archive.duringClinic &&
+      {v4Enabled && archive.duringClinic &&
         <div className="button-row">
           <a className="button secondary" href={hostedScenario}>Try the Clinic #10 recovery ↗</a>
           <a href={`/v4/clinic/${archive.duringClinic.clinic}/proposal/${archive.duringClinic.proposal}`}>Earlier four-team receipt ↗</a>
@@ -256,7 +257,7 @@ function ArchiveProofs({ fixture }: { fixture: RecoveryFixture }) {
             {item.reason === "proposal is stale" ? "Stale exchange" : "Exchange with withdrawn consent"}</a> <small>{formatBlock(item.height)}</small></li>)}
         </ul></div>
         <div><h3>Across clinics</h3>
-          {(import.meta.env.VITE_SLOTSWITCH_V3 === "true" || import.meta.env.VITE_SLOTSWITCH_V4 === "true") && fixture.crossClinicSettlements?.length ?
+          {v3Enabled && fixture.crossClinicSettlements?.length ?
             <ul>{fixture.crossClinicSettlements.map(item => <li key={item.id}>
               <a href={`/v3/transfers/${item.id}`}>{item.kind === "vacancy" ? "Move to an open appointment" : "Swap bookings across clinics"}</a>{" "}
               <small><a href={txLink(item.hash)}>{formatBlock(item.height)} ↗</a></small>

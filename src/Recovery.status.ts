@@ -1,4 +1,4 @@
-import { RECOVERY_REALM, readRecoveryView } from "./chain.ts";
+import { hasRecoveryWorkspace, readRecoveryView, versionForRealm } from "./chain.ts";
 import { allowClinicLink, clinicHref } from "./routes.ts";
 
 export const maxStatusProposals = 12;
@@ -12,7 +12,7 @@ export function statusProposalIds(value: unknown): number[] | undefined {
 }
 
 export function readStatusLink(value: unknown, clinicId: number, realm: string) {
-  if (realm !== RECOVERY_REALM || typeof value !== "object" || !value) return;
+  if (!hasRecoveryWorkspace(realm) || typeof value !== "object" || !value) return;
   const link = value as { version?: unknown; clinicId?: unknown; realm?: unknown; payload?: unknown };
   if (Object.keys(link).length !== 4 || link.version !== 1 || link.clinicId !== clinicId || link.realm !== realm) return;
   const ids = statusProposalIds(link.payload);
@@ -48,8 +48,9 @@ export function saveTrackedExchanges(key: string, ids: number[]): boolean {
 }
 
 export function proposalIdFromLink(value: string, clinicId: number, realm: string, origin: string) {
-  if (realm !== RECOVERY_REALM || value.length > 512) return;
-  const path = allowClinicLink(value.trim(), origin, [4]);
+  const version = versionForRealm(realm);
+  if (!hasRecoveryWorkspace(realm) || version === undefined || value.length > 512) return;
+  const path = allowClinicLink(value.trim(), origin, [version]);
   const prefix = clinicHref(clinicId, realm) + "/proposal/";
   if (!path?.startsWith(prefix)) return;
   const suffix = path.slice(prefix.length).replace(/\/$/, "");

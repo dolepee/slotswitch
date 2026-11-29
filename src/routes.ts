@@ -27,7 +27,7 @@ export function allowClinicLink(value: string, origin: string, enabledVersions: 
     const url = new URL(value, origin);
     if (url.origin !== origin && url.origin !== "https://slotswitch.dolepee.com") return;
     if (url.username || url.password) return;
-    const match = /^\/(?:v([234])\/)?clinic\/([1-9]\d*)(?:\/(?:recovery|proposal\/([1-9]\d*)))?\/?$/.exec(url.pathname);
+    const match = /^\/(?:v([2345])\/)?clinic\/([1-9]\d*)(?:\/(?:recovery|proposal\/([1-9]\d*)))?\/?$/.exec(url.pathname);
     if (!match || (match[1] && !enabledVersions.includes(Number(match[1]))) || !Number.isSafeInteger(Number(match[2])) ||
         (match[3] && !Number.isSafeInteger(Number(match[3])))) return;
     return url.pathname + url.search + url.hash;
