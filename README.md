@@ -33,7 +33,7 @@ The recovery workspace links availability, the plan, and approval tracking. Send
 
 Both desks can share a recovery status link that reads the selected proposals and both rosters from one Onyx response. It shows the chain time of that read and links to the receipt after settlement. The status and organizer handoff links carry only clinic and proposal numbers and the realm. Availability travels separately through the handoff file or reply link.
 
-V4 uses desk-issued appointments in the cross-clinic calendar check. Enroll teams that have agreed to let the desks schedule them. The holder’s exact approval is required before an exchange changes their appointment.
+V5 separates a desk’s assignment from a team’s cross-clinic calendar commitment. The assigned holder opens the clinic, connects the enrolled wallet, and chooses **Confirm appointment** to reserve that exact time across V5 clinics. Settlement also reserves the exact times each affected team approved. An unrelated desk assignment alone cannot reserve a team’s time across V5 clinics. V4 continues to use desk-issued appointments in its own cross-clinic checks. Each realm version keeps separate rosters, calendars and receipts.
 
 ## Transfer between clinics
 
@@ -65,17 +65,18 @@ export GNOROOT=/absolute/path/to/gno
 (cd realm-v2 && gno test -root-dir "$GNOROOT" .)
 (cd realm-v3 && gno test -root-dir "$GNOROOT" .)
 (cd realm-v4 && gno test -root-dir "$GNOROOT" .)
+(cd realm-v5 && gno test -root-dir "$GNOROOT" .)
 python3 scripts/local_sdk.py
 python3 scripts/local_sdk_v4.py
 ```
 
-The original signed harness targets V1 and covers desk acceptance, two-team and three-team exchanges, stale proposals, approval revocation, exclusive expiry, and receipt stability. The V4 harness targets the current application: two desk accounts, twelve bookings, four holder approvals, final `ApproveAndSettle`, eight unchanged bookings and the confirmed receipt. Both start a loopback Gno node with disposable accounts, remove their temporary signing keys and save reports in `.artifacts/` by default. Set `SLOTSWITCH_REPORT_DIR` to choose another report directory.
+The original signed harness targets V1 and covers desk acceptance, two-team and three-team exchanges, stale proposals, approval revocation, exclusive expiry, and receipt stability. The V4 harness covers two desk accounts, twelve bookings, four holder approvals, final `ApproveAndSettle`, eight unchanged bookings and the confirmed receipt. Both start a loopback Gno node with disposable accounts, remove their temporary signing keys and save reports in `.artifacts/` by default. Set `SLOTSWITCH_REPORT_DIR` to choose another report directory.
 
-The release workflow runs the frontend tests and V4 production build, the V4 interpreter tests and the signed V4 lifecycle. It downloads the pinned release tools and verifies their checksums. Public RPC availability is kept separate from these local checks.
+The release workflow runs the frontend tests and both production builds, the V4 and V5 interpreter tests, and the signed V4 lifecycle. It downloads the pinned release tools and verifies their checksums. Public RPC availability is kept separate from these local checks.
 
 ## Deployment
 
-Build with `VITE_SLOTSWITCH_V4=true npm run build` and upload `dist/` to Cloudflare Pages. `public/_redirects` serves direct links. The app preserves the earlier versions’ roster and receipt URLs.
+Build with `VITE_SLOTSWITCH_V5=true npm run build` to open new clinics in V5, or `VITE_SLOTSWITCH_V4=true npm run build` to open new clinics in V4. The selected realm must be active on Onyx before publishing its build. Upload `dist/` to Cloudflare Pages. `public/_redirects` serves direct links. In the V5 build, the earlier versions’ roster and receipt URLs remain readable.
 
 The original source matches [Onyx upload block 1,404,834](https://rpc.onyx.testnets.gno.land/block?height=1404834). The seven runtime files in `realm-v3/` match [Onyx upload block 1,458,368](https://rpc.onyx.testnets.gno.land/block?height=1458368), and `realm-v4/` matches [Onyx upload block 1,479,019](https://rpc.onyx.testnets.gno.land/block?height=1479019).
 

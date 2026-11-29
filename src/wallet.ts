@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { addressPattern, ChainError, NETWORK, REALM, RECOVERY_REALM, RPC, findResult, hasTransactionIntent, isSlotSwitchRealm, normalHash, readRecoverySchedule, readTip, versionForRealm } from "./chain.ts";
+import { addressPattern, ChainError, NETWORK, REALM, RPC, findResult, hasBookingConfirmation, hasRecoveryWorkspace, hasTransactionIntent, isSlotSwitchRealm, normalHash, readRecoverySchedule, readTip, versionForRealm } from "./chain.ts";
 import type { IntendedCall, PendingTx, TxRef } from "./chain.ts";
 
 type Account = { address: string; chainId: string };
@@ -75,7 +75,7 @@ function supportsTransfer(realm: string) {
 }
 
 function isSetupBatch(value: unknown, clinic: number | undefined, realm: string | undefined): value is IntendedCall[] {
-  if (realm !== RECOVERY_REALM || !validID(clinic) || !Array.isArray(value) || value.length < 1 || value.length > 12) return false;
+  if (!realm || !hasRecoveryWorkspace(realm) || !validID(clinic) || !Array.isArray(value) || value.length < 1 || value.length > 12) return false;
   const method = value[0]?.method;
   return (method === "Enroll" || method === "Issue") && value.every(call => call?.method === method &&
     Array.isArray(call.args) && call.args.length === 3 && call.args[0] === String(clinic) &&
@@ -125,7 +125,7 @@ interface Message { text: string; stage: MessageStage; ref?: TxRef; error?: bool
 type Confirmed = { ref: TxRef; returnID?: number };
 type TransactionSearch = Awaited<ReturnType<typeof findResult>>;
 
-// These V4 methods operate on a specific booking or proposal, or the realm
+// These methods operate on a specific booking or proposal, or the realm
 // rejects a duplicate request. Creating a new clinic has neither property.
 const reviewableSingleMethods = new Set([
   "Enroll", "Accept", "Issue", "OfferSlot", "AssignSlot", "CancelSlot", "ProposeMember", "ApproveMember", "WithdrawMember",
@@ -134,7 +134,8 @@ const reviewableSingleMethods = new Set([
 ]);
 
 export function canReviewDismissedRequest(tx: WalletPending | null): tx is WalletPending {
-  return Boolean(tx?.realm === RECOVERY_REALM && tx.creation !== "clinic" && tx.method && reviewableSingleMethods.has(tx.method) &&
+  return Boolean(tx?.realm && hasRecoveryWorkspace(tx.realm) && tx.creation !== "clinic" && tx.method &&
+    (reviewableSingleMethods.has(tx.method) || (tx.method === "ConfirmBooking" && hasBookingConfirmation(tx.realm))) &&
     tx.args && !tx.calls && !tx.hash && !tx.hadWalletHash && !tx.candidate && tx.hint === undefined && tx.locatedHeight === undefined);
 }
 

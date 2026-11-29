@@ -28,6 +28,9 @@ jobs:
       - run: npm run build
         env:
           VITE_SLOTSWITCH_V4: 'true'
+      - run: npm run build
+        env:
+          VITE_SLOTSWITCH_V5: 'true'
 
   current-realm:
     runs-on: ubuntu-latest
@@ -67,6 +70,9 @@ jobs:
           printf '%s\n' "$tool_dir/bin" >> "$GITHUB_PATH"
       - name: Test V4 realm
         working-directory: realm-v4
+        run: gno test -root-dir "$GNOROOT" .
+      - name: Test V5 realm
+        working-directory: realm-v5
         run: gno test -root-dir "$GNOROOT" .
       - name: Reproduce the signed V4 lifecycle
         run: python3 scripts/local_sdk_v4.py

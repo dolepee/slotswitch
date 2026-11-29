@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { NETWORK, REALM, RECOVERY_REALM, RELEASE_REALM, TRANSFER_REALM, blockLink, hasTransactionIntent, readOnyxBalance, realmForVersion, shortAddress, txLink } from "./chain.ts";
+import { CONSENT_REALM, NETWORK, REALM, RECOVERY_REALM, RELEASE_REALM, TRANSFER_REALM, blockLink, hasTransactionIntent, readOnyxBalance, realmForVersion, shortAddress, txLink } from "./chain.ts";
 import type { RealmVersion } from "./chain.ts";
 import { ClinicPage, NewClinic } from "./ClinicApp.tsx";
 import { ExchangeMap } from "./ExchangeMap.tsx";
@@ -13,18 +13,18 @@ import { Transfers } from "./Transfers.tsx";
 import { useWallet } from "./wallet.ts";
 import type { Wallet } from "./wallet.ts";
 import { allowClinicLink, clinicHref, proposalHref, realmPrefix, transferRoot } from "./routes.ts";
+import { v3Enabled, v4Enabled, v5Enabled } from "./deployment.ts";
 import "./style.css";
 
 const safeId = (value: string | undefined) =>
   value && /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : undefined;
 const transfersEnabled = import.meta.env.VITE_TRANSFERS_ENABLED !== "false";
-const v4Enabled = import.meta.env.VITE_SLOTSWITCH_V4 === "true";
-const v3Enabled = v4Enabled || import.meta.env.VITE_SLOTSWITCH_V3 === "true";
 const enabledVersions: RealmVersion[] = [1];
 if (transfersEnabled) enabledVersions.push(2);
 if (v3Enabled) enabledVersions.push(3);
 if (v4Enabled) enabledVersions.push(4);
-const currentRealm = v4Enabled ? RECOVERY_REALM : v3Enabled ? RELEASE_REALM : REALM;
+if (v5Enabled) enabledVersions.push(5);
+const currentRealm = v5Enabled ? CONSENT_REALM : v4Enabled ? RECOVERY_REALM : v3Enabled ? RELEASE_REALM : REALM;
 const currentTransfer = v3Enabled ? currentRealm : TRANSFER_REALM;
 const currentNew = realmPrefix(currentRealm) + "/new";
 

@@ -7,13 +7,17 @@ export const REALM = "gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotsw
 export const TRANSFER_REALM = `${REALM}/v2`;
 export const RELEASE_REALM = `${REALM}/v3`;
 export const RECOVERY_REALM = `${REALM}/v4`;
-export type RealmVersion = 1 | 2 | 3 | 4;
-const realmPaths = { 1: REALM, 2: TRANSFER_REALM, 3: RELEASE_REALM, 4: RECOVERY_REALM } as const;
+export const CONSENT_REALM = `${REALM}/v5`;
+export type RealmVersion = 1 | 2 | 3 | 4 | 5;
+const realmPaths = { 1: REALM, 2: TRANSFER_REALM, 3: RELEASE_REALM, 4: RECOVERY_REALM, 5: CONSENT_REALM } as const;
 export const realmForVersion = (version: RealmVersion) => realmPaths[version];
 export const versionForRealm = (realm: string): RealmVersion | undefined =>
-  realm === REALM ? 1 : realm === TRANSFER_REALM ? 2 : realm === RELEASE_REALM ? 3 : realm === RECOVERY_REALM ? 4 : undefined;
+  realm === REALM ? 1 : realm === TRANSFER_REALM ? 2 : realm === RELEASE_REALM ? 3 :
+    realm === RECOVERY_REALM ? 4 : realm === CONSENT_REALM ? 5 : undefined;
 export const isSlotSwitchRealm = (realm: string) => versionForRealm(realm) !== undefined;
-export const hasBookingCalendars = (realm: string) => realm === RELEASE_REALM || realm === RECOVERY_REALM;
+export const hasRecoveryWorkspace = (realm: string) => realm === RECOVERY_REALM || realm === CONSENT_REALM;
+export const hasBookingCalendars = (realm: string) => realm === RELEASE_REALM || hasRecoveryWorkspace(realm);
+export const hasBookingConfirmation = (realm: string) => realm === CONSENT_REALM;
 export const PACKAGE_STATUS = `https://gpas.onyx.testnets.gno.land/?path=${REALM}`;
 export const GNOWEB = `https://onyx.testnets.gno.land/${REALM.slice("gno.land/".length)}`;
 
@@ -270,6 +274,15 @@ export async function evaluate(expression: string, realm = REALM, height?: numbe
 export const readClinic = async (id: number, realm = REALM) => parseClinic(await evaluate(`Clinic(${id})`, realm));
 export const readRoster = async (id: number, realm = REALM, height?: number) =>
   list(await evaluate(`Roster(${id})`, realm, height)).map(parseReservation);
+export async function readBookingConfirmed(clinic: number, booking: Reservation, realm: string) {
+  if (!hasBookingConfirmation(realm)) throw new ChainError("This clinic does not support team confirmation.");
+  if ([clinic, booking.id, booking.revision].some(value => !Number.isSafeInteger(value) || value < 1)) {
+    throw new ChainError("Invalid appointment reference.");
+  }
+  const result = await evaluate(`BookingConfirmed(${clinic},${booking.id},${booking.revision})`, realm);
+  if (typeof result !== "boolean") throw new ChainError("Onyx returned an invalid appointment confirmation.");
+  return result;
+}
 function parseRecoverySchedule(id: number, snapshot: Decoded): RecoverySchedule {
   const [clinicValue, rosterValue, timeValue, conflictsValue] = array(snapshot);
   const clinic = parseClinic(clinicValue);

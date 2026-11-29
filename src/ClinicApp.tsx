@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { NETWORK, REALM, RECOVERY_REALM, TRANSFER_REALM, blockLink, deadlineTime, evaluate, hasBookingCalendars, localTime, parseReservation, readClinic, readProposal, readReceipt, readRecoverySchedule, readRoster, readTip, shortAddress } from "./chain.ts";
+import { NETWORK, REALM, TRANSFER_REALM, blockLink, deadlineTime, evaluate, hasBookingCalendars, hasBookingConfirmation, hasRecoveryWorkspace, localTime, parseReservation, readBookingConfirmed, readClinic, readProposal, readReceipt, readRecoverySchedule, readRoster, readTip, shortAddress } from "./chain.ts";
 import type { Clinic, Proposal, Receipt, Reservation } from "./chain.ts";
 import { clinicHref, clinicLabel, proposalHref, transferRoot } from "./routes.ts";
 import { ReceiptApprovals } from "./ReceiptApprovals.tsx";
@@ -37,7 +37,7 @@ export function NewClinic({ wallet, realm = REALM }: { wallet: Wallet; realm?: s
   const [message, setMessage] = useState("");
   const [checkingTime, setCheckingTime] = useState(false);
   const checkingTimeRef = useRef(false);
-  const liveRecovery = realm === RECOVERY_REALM;
+  const liveRecovery = hasRecoveryWorkspace(realm);
   const [realmCheck, setRealmCheck] = useState(realm === REALM ? "" : "Checking the clinic realm on Onyx.");
   useEffect(() => {
     if (realm === REALM) return;
@@ -168,12 +168,13 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
   const isFirstDesk = address === clinic.issuers[0];
   const exchangeClosed = chainTime >= clinic.cutoff;
   const teamFirst = clinic.accepted && !isDesk;
+  const bookingProps = { booking: myBooking, wallet, clinic, realm, chainTime, refresh, hasFreshRead: !error };
   const teamActions = <aside className="clinic-team-actions">
-    {!readOnly && <Booking booking={myBooking} wallet={wallet} clinic={clinic} />}
+    {!readOnly && <Booking {...bookingProps} />}
     {clinic.accepted && !readOnly && <ClinicExchanges key={`${realm}:${clinic.id}:${wallet.account?.chainId}:${address}`}
       clinic={clinic} booking={myBooking} roster={roster} chainTime={chainTime} wallet={wallet}
       refresh={refresh} canCompose={!exchangeClosed && !error} realm={realm} />}
-    {myBooking && exchangeClosed && <p className="notice">The exchange window has closed. Your confirmed appointment is shown above.</p>}
+    {myBooking && exchangeClosed && <p className="notice">The exchange window has closed. Your appointment is shown above.</p>}
     {clinic.accepted && <OpenProposal clinicId={clinic.id} realm={realm} />}
   </aside>;
 
@@ -196,7 +197,7 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
         {proposal.state === "stale" || proposal.state === "expired" ? "View current roster" : "Back to roster"}
       </a>
         : <div className="button-row clinic-page-actions">
-          {clinic.accepted && (readOnly || realm === RECOVERY_REALM || !exchangeClosed) && realm !== TRANSFER_REALM &&
+          {clinic.accepted && (readOnly || hasRecoveryWorkspace(realm) || !exchangeClosed) && realm !== TRANSFER_REALM &&
             <a className="button primary" href={clinicHref(id, realm) + "/recovery"}>
               {readOnly ? "View recovery record" : exchangeClosed ? "Recovery workspace" : "Recover schedule"}</a>}
           {clinic.accepted && !exchangeClosed && !readOnly && realm !== REALM &&
@@ -211,7 +212,7 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
     </div>}
     {proposal ? <div className="clinic-grid">
       {receipt && <div>
-        <ReceiptPanel receipt={receipt} footer={realm === RECOVERY_REALM ? <>
+        <ReceiptPanel receipt={receipt} footer={hasRecoveryWorkspace(realm) ? <>
           {receipt.time >= clinic.start && <p className="caption">Settled after the clinic opened. Every affected appointment was still ahead.</p>}
           <div className="button-row">
             <a className="button secondary" href={clinicHref(id, realm) + "?desk=a"}>Desk A roster</a>
@@ -223,7 +224,7 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
         <ReceiptApprovals realm={realm} proposal={proposal} receipt={receipt} />
       </div>}
       <ProposalPanel proposal={proposal} clinic={clinic} roster={roster} wallet={wallet} hasFreshRead={!error} readOnly={readOnly} realm={realm} />
-      {!receipt && !readOnly && <Booking booking={myBooking} wallet={wallet} clinic={clinic} showConnect={proposal.state !== "open"} />}
+      {!receipt && !readOnly && <Booking {...bookingProps} showConnect={proposal.state !== "open"} />}
     </div> : <div className={`clinic-grid${teamFirst ? " clinic-team-view" : ""}`}>
       {teamFirst && teamActions}
       <div className="clinic-roster-column">
@@ -249,11 +250,15 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
             <a aria-current={deskIndex === 0 ? "page" : undefined} href={clinicHref(id, realm) + "?desk=a"}>Desk A</a>
             <a aria-current={deskIndex === 1 ? "page" : undefined} href={clinicHref(id, realm) + "?desk=b"}>Desk B</a>
           </nav>}
+          {hasBookingConfirmation(realm) && clinic.accepted && <p className="caption">
+            The roster shows desk assignments. Teams confirm separately to reserve their time across clinics.
+          </p>}
           {appointments.length ? <div className="roster-list">{appointments.map(item => <div className="roster-row" key={item.id}>
             <div className="roster-time">{localTime(item.start)}<small>WAT</small></div>
             <div><strong>{item.alias || "Open appointment"}</strong><span>{deskLabel(clinic, item.issuer)} · Appointment #{item.id}</span></div>
-            <span className={`tag ${item.active && item.holder ? "confirmed" : ""}`}>
-              {!item.active ? "Canceled" : item.holder ? "Confirmed" : item.start > chainTime ? "Available" : "Past slot"}</span>
+            <span className={`tag ${item.active && item.holder && !hasBookingConfirmation(realm) ? "confirmed" : ""}`}>
+              {!item.active ? "Canceled" : !item.holder ? item.start > chainTime ? "Available" : "Past slot" :
+                hasBookingConfirmation(realm) ? "Assigned" : "Confirmed"}</span>
           </div>)}</div> : <p className="muted">{clinic.accepted ? deskIndex === undefined ? "Neither desk has issued an appointment yet." : "This desk has no appointments yet." :
             "Appointments appear after both desks have accepted the clinic."}</p>}
         </section>
@@ -266,19 +271,75 @@ export function ClinicPage({ id, proposalId, refresh, wallet, realm = REALM, rea
   </>;
 }
 
-function Booking({ booking, wallet, clinic, showConnect = true }: {
-  booking?: Reservation; wallet: Wallet; clinic: Clinic; showConnect?: boolean;
+function Booking({ booking, wallet, clinic, realm, chainTime, refresh, hasFreshRead, showConnect = true }: {
+  booking?: Reservation; wallet: Wallet; clinic: Clinic; realm: string; chainTime: number;
+  refresh: number; hasFreshRead: boolean; showConnect?: boolean;
 }) {
+  const supportsConfirmation = hasBookingConfirmation(realm);
   return <section className="panel booking">
     <p className="kicker">YOUR APPOINTMENT</p>
     {booking ? <><h2>{localTime(booking.start)} <small>WAT</small></h2>
       <p>{booking.alias} · {deskLabel(clinic, booking.issuer)}</p>
-      <span className="tag confirmed">Confirmed</span></> :
+      {supportsConfirmation ? <BookingConfirmation key={`${realm}:${clinic.id}:${booking.id}:${booking.revision}:${booking.holder}`}
+        booking={booking} wallet={wallet} clinic={clinic.id} realm={realm} chainTime={chainTime} refresh={refresh}
+        hasFreshRead={hasFreshRead} /> : <span className="tag confirmed">Confirmed</span>}</> :
       <><h2>{wallet.account ? "No booking for this wallet" : "See your booking"}</h2>
         <p className="muted">{wallet.account ? "Both desks see the same confirmed assignments." :
-          "Connect the Adena account enrolled in this clinic to see your appointment and approve an exchange."}</p>
+          supportsConfirmation ? "Connect the Adena account enrolled in this clinic to review and confirm your appointment." :
+            "Connect the Adena account enrolled in this clinic to see your appointment and approve an exchange."}</p>
         {showConnect && !wallet.account && <button type="button" className="button secondary" onClick={wallet.connect} disabled={wallet.busy}>Connect Adena</button>}</>}
   </section>;
+}
+
+function BookingConfirmation({ booking, wallet, clinic, realm, chainTime, refresh, hasFreshRead }: {
+  booking: Reservation; wallet: Wallet; clinic: number; realm: string; chainTime: number; refresh: number; hasFreshRead: boolean;
+}) {
+  const [observation, setObservation] = useState<{ token: string; status: "confirmed" | "assigned" | "unavailable" }>();
+  const [attempt, setAttempt] = useState(0);
+  const [sending, setSending] = useState(false);
+  const [signed, setSigned] = useState(false);
+  const token = `${chainTime}:${refresh}:${attempt}`;
+  const confirmed = signed || observation?.status === "confirmed";
+  const current = observation?.token === token;
+  const canConfirm = current && observation.status === "assigned" && !confirmed && chainTime < booking.start &&
+    hasFreshRead && wallet.ready && wallet.account?.chainId === NETWORK && wallet.account.address === booking.holder;
+
+  useEffect(() => {
+    if (confirmed || !hasFreshRead) return;
+    let active = true;
+    void readBookingConfirmed(clinic, booking, realm).then(result => {
+      if (active) setObservation({ token, status: result ? "confirmed" : "assigned" });
+    }, () => { if (active) setObservation({ token, status: "unavailable" }); });
+    return () => { active = false; };
+  }, [booking, clinic, confirmed, hasFreshRead, realm, token]);
+
+  async function confirm() {
+    if (!canConfirm || sending) return;
+    setSending(true);
+    try {
+      const result = await wallet.send("ConfirmBooking", [clinic, booking.id, booking.revision], "Appointment confirmation", clinic, realm);
+      if (result) setSigned(true);
+    } finally { setSending(false); }
+  }
+
+  let message = "Confirm this time to reserve it in your SlotSwitch calendar across clinics.";
+  if (confirmed) message = "This time is reserved in your SlotSwitch calendar across clinics.";
+  else if (!hasFreshRead) message = "Confirmation pauses until the latest Onyx roster loads.";
+  else if (!current) message = "Checking whether your team has confirmed this appointment.";
+  else if (observation.status === "unavailable") message = "Onyx could not check your team’s confirmation.";
+  else if (chainTime >= booking.start) message = "Team confirmation closed when this appointment started.";
+
+  return <>
+    <span className={`tag${confirmed ? " confirmed" : ""}`}>{confirmed ? "Confirmed by team" : "Desk assigned"}</span>
+    <p className="muted" role="status">{message}</p>
+    {current && observation.status === "unavailable" && hasFreshRead && !confirmed &&
+      <button type="button" className="button secondary" onClick={() => setAttempt(previous => previous + 1)}>Retry confirmation check</button>}
+    {current && observation.status === "assigned" && !confirmed && chainTime < booking.start && <>
+      {wallet.account?.chainId !== NETWORK ? <button type="button" className="button secondary" onClick={wallet.connect}>
+        Reconnect Adena on Onyx</button> : <button type="button" className="button primary" onClick={confirm} disabled={!canConfirm || sending}>
+          {sending ? "Confirming appointment…" : "Confirm appointment"}</button>}
+    </>}
+  </>;
 }
 
 type SavedProposal = { id: number; state: "checking" | "open" | "unavailable" | "terminal" };
@@ -454,7 +515,7 @@ function DeskPanel({ clinic, roster, wallet, realm, chainTime, hasFreshRead, pen
   }
   return <section className="panel desk">
     <p className="kicker">{isFirst ? "DESK A" : "DESK B"}</p><h2>Desk controls</h2>
-    {realm === RECOVERY_REALM && ((!clinic.accepted && isFirst && chainTime < clinic.cutoff) || (clinic.accepted && !ended)) &&
+    {hasRecoveryWorkspace(realm) && ((!clinic.accepted && isFirst && chainTime < clinic.cutoff) || (clinic.accepted && !ended)) &&
       <BulkSetup key={`${realm}:${clinic.id}`} clinic={clinic} roster={roster} chainTime={chainTime}
         realm={realm} wallet={wallet} hasFreshRead={hasFreshRead} />}
     {((!clinic.accepted && isFirst && chainTime < clinic.cutoff) || (current && clinic.accepted && !ended)) &&
@@ -514,7 +575,7 @@ function DeskPanel({ clinic, roster, wallet, realm, chainTime, hasFreshRead, pen
 function Composer({ clinic, booking, roster, chainTime, wallet, realm }: {
   clinic: Clinic; booking: Reservation; roster: Reservation[]; chainTime: number; wallet: Wallet; realm: string;
 }) {
-  const current = realm === RECOVERY_REALM;
+  const current = hasRecoveryWorkspace(realm);
   const [size, setSize] = useState(2);
   const [choices, setChoices] = useState<(Reservation | undefined)[]>([]);
   const [checking, setChecking] = useState(false);
@@ -612,7 +673,7 @@ function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead, readOnl
   const blocked = proposal.state === "blocked";
   const waiting = proposal.moves.filter(move => !move.approved);
   const allApproved = open && waiting.length === 0;
-  const finalApproval = realm === RECOVERY_REALM && open && mine && !mine.approved && waiting.length === 1;
+  const finalApproval = hasRecoveryWorkspace(realm) && open && mine && !mine.approved && waiting.length === 1;
   const canSign = hasFreshRead && wallet.ready;
   let nextAction = "Connect your team’s Adena wallet to take part.";
   if (wallet.account) {
@@ -627,7 +688,7 @@ function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead, readOnl
     proposal.moves.some(({ gives }) => gives.id === slot.id &&
       (gives.holder !== slot.holder || gives.active !== slot.active || gives.revision !== slot.revision))) : [];
   const [copied, setCopied] = useState("");
-  const shareApproval = realm === RECOVERY_REALM && open;
+  const shareApproval = hasRecoveryWorkspace(realm) && open;
   async function share() {
     try {
       const url = shareApproval ? new URL(proposalHref(clinic.id, proposal.id, realm), location.origin).href : location.href;
@@ -640,7 +701,7 @@ function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead, readOnl
       <div><p className="kicker">EXACT EXCHANGE</p><h2>What each team gets</h2></div>
       <span className={`tag ${proposal.state === "settled" ? "confirmed" : ""}`}>{proposalLabels[proposal.state] ?? "Unavailable"}</span>
     </div>
-    {realm === RECOVERY_REALM && mine && (open || blocked || proposal.state === "settled") ?
+    {hasRecoveryWorkspace(realm) && mine && (open || blocked || proposal.state === "settled") ?
       <RecoveryTeamSummary clinic={clinic} current={mine.gives} proposed={mine.receives}
         cutoff={proposal.state === "settled" ? undefined : proposal.expiry} settled={proposal.state === "settled"} /> :
       proposal.expiry > 0 && <p className="muted">Approval cutoff {deadlineTime(proposal.expiry)}</p>}
@@ -693,7 +754,7 @@ function ProposalPanel({ proposal, clinic, roster, wallet, hasFreshRead, readOnl
       {!readOnly && (open || blocked) && owner && <button type="button" className="button secondary" disabled={!canSign}
         onClick={() => wallet.send("Withdraw", [clinic.id, proposal.id], "Proposal withdrawal", clinic.id)}>Withdraw proposal</button>}
       <button className="button secondary" type="button" onClick={share}>{shareApproval ? "Copy approval link" : "Copy link"}</button>
-      {realm === RECOVERY_REALM && !readOnly && <a className="button secondary"
+      {hasRecoveryWorkspace(realm) && !readOnly && <a className="button secondary"
         href={recoveryHandoffHref(clinic.id, realm, proposal.id, location.origin)}>Track in recovery workspace</a>}
       <span className="caption" role="status">{copied}</span>
     </div>}
