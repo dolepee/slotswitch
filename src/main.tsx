@@ -6,7 +6,7 @@ import { ClinicPage, NewClinic } from "./ClinicApp.tsx";
 import { ExchangeMap } from "./ExchangeMap.tsx";
 import { Replay } from "./Replay.tsx";
 import { Recovery } from "./Recovery.tsx";
-import { RecoveryExample, recoveryExampleHref } from "./RecoveryExample.tsx";
+import { RecoveryExample, featuredRecoveryReceipt, recoveryExampleHref } from "./RecoveryExample.tsx";
 import { SignerSetup } from "./SignerSetup.tsx";
 import type { SignerBalance } from "./SignerSetup.tsx";
 import { Transfers } from "./Transfers.tsx";
@@ -44,8 +44,8 @@ function Home() {
       {v4Enabled && <section className="hero-proof" aria-labelledby="hero-proof-title">
         <h2 id="hero-proof-title">Four bookings recovered after opening</h2>
         <p>Pair swaps matched none of these requests. All four bookings moved together, and the other eight stayed in place.</p>
-        <a className="text-action" href="/v4/clinic/10/proposal/1">Read the confirmed Onyx receipt <span aria-hidden="true">→</span></a>
-        <p className="hero-proof-source">Synthetic clinic on Onyx testnet</p>
+        <a className="text-action" href={featuredRecoveryReceipt}>Read the confirmed Onyx receipt <span aria-hidden="true">→</span></a>
+        <p className="hero-proof-source">{v5Enabled ? "Synthetic V5 Clinic #4 on Onyx testnet" : "Synthetic clinic on Onyx testnet"}</p>
       </section>}
     </div>
     <section className="access" id="clinic-access" aria-labelledby="access-title">

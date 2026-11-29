@@ -1,24 +1,24 @@
 import { useEffect, useState } from "react";
 import { txLink } from "./chain.ts";
 import type { Proposal, Receipt } from "./chain.ts";
-import { isRecordedRecovery, recoveryApprovalHistory, recoveryProofPath } from "./recoveryApprovalHistory.ts";
+import { recoveryApprovalHistory, recoveryProofPath } from "./recoveryApprovalHistory.ts";
 
 export function ReceiptApprovals({ realm, proposal, receipt }: { realm: string; proposal: Proposal; receipt: Receipt }) {
   const [fixture, setFixture] = useState<unknown>();
-  const recorded = isRecordedRecovery(realm, receipt.clinic, receipt.proposal);
+  const proofPath = recoveryProofPath(realm, receipt.clinic, receipt.proposal);
   useEffect(() => {
-    if (!recorded) return;
+    if (!proofPath) return;
     const controller = new AbortController();
-    fetch(recoveryProofPath(receipt.clinic), { signal: controller.signal })
+    fetch(proofPath, { signal: controller.signal })
       .then(response => response.ok ? response.json() : undefined)
       .then(value => {
         if (!controller.signal.aborted) setFixture(value);
       })
       .catch(() => { /* The receipt remains available when the supplemental evidence cannot load. */ });
     return () => controller.abort();
-  }, [recorded, receipt.clinic]);
+  }, [proofPath]);
 
-  const history = recorded && recoveryApprovalHistory(fixture, realm, proposal, receipt);
+  const history = recoveryApprovalHistory(fixture, realm, proposal, receipt);
   if (!history) return null;
   return <section className="panel receipt-approvals" aria-labelledby="receipt-approvals-heading">
     <h2 id="receipt-approvals-heading">Approval history</h2>

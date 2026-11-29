@@ -96,6 +96,8 @@
 .example-roster-desks td small { display: block; font-size: .74rem; }
 .example-roster-changed { background: var(--soft); }
 .example-proof-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 14px; margin-top: 17px; }
+.example-approval-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.example-desk-links { margin-top: 10px; }
 .example-proof-list a { display: grid; gap: 4px; padding: 11px 0; border-top: 1px solid var(--line); text-decoration: none; }
 .example-proof-list a:hover strong { text-decoration: underline; }
 .example-proof-list a span, .example-proof-list a small, .example-proofs-footer small { color: var(--subtle); }

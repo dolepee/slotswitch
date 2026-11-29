@@ -1,0 +1,286 @@
+{
+  "chain": "onyx-1",
+  "synthetic": true,
+  "clinic": 4,
+  "setup": {
+    "create": {
+      "height": 1495268,
+      "hash": "92F522B352A70EEACCD5916D77D9C5CE46C38A8F814B65D615663841F8498410"
+    },
+    "enroll": {
+      "height": 1495271,
+      "hash": "9C4F0FBC1D69641949D264A0272B18294274603FAE6D7C9A999F31D2B6051B54"
+    },
+    "accept": {
+      "height": 1495273,
+      "hash": "9BA730A28110D9C844F40DB45E957DDBE84159505A151B1BCC88151D1028B129"
+    }
+  },
+  "duringClinic": {
+    "realm": "gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotswitch/v5",
+    "clinic": 4,
+    "proposal": 1,
+    "settledAt": 1795939730,
+    "before": [
+      {
+        "id": 1,
+        "issuer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "holder": "g1gh7fv8dwwcjky5vzndtnqrmxvsh0puh70tklul",
+        "alias": "Test Team 1",
+        "start": 1795943160,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 7,
+        "issuer": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+        "holder": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+        "alias": "Test Team 2",
+        "start": 1795944060,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 2,
+        "issuer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "holder": "g1cxwfnv33s4rz3ggcdl58pyaz0svhr9x9v3l4h3",
+        "alias": "Test Team 3",
+        "start": 1795944960,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 8,
+        "issuer": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+        "holder": "g1xwxxnvsqfcv88wk0y43q5s7n5lcp3hzll797xy",
+        "alias": "Test Team 4",
+        "start": 1795945860,
+        "revision": 1,
+        "active": true
+      }
+    ],
+    "after": [
+      {
+        "id": 1,
+        "issuer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "holder": "g1xwxxnvsqfcv88wk0y43q5s7n5lcp3hzll797xy",
+        "alias": "Test Team 4",
+        "start": 1795943160,
+        "revision": 2,
+        "active": true
+      },
+      {
+        "id": 7,
+        "issuer": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+        "holder": "g1gh7fv8dwwcjky5vzndtnqrmxvsh0puh70tklul",
+        "alias": "Test Team 1",
+        "start": 1795944060,
+        "revision": 2,
+        "active": true
+      },
+      {
+        "id": 2,
+        "issuer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "holder": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+        "alias": "Test Team 2",
+        "start": 1795944960,
+        "revision": 2,
+        "active": true
+      },
+      {
+        "id": 8,
+        "issuer": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+        "holder": "g1cxwfnv33s4rz3ggcdl58pyaz0svhr9x9v3l4h3",
+        "alias": "Test Team 3",
+        "start": 1795945860,
+        "revision": 2,
+        "active": true
+      }
+    ],
+    "opened": {
+      "height": 1495364,
+      "hash": "5B55523DC3683CD31206B6F772F5BB0B078D95EE14E0F2CF8E3D00AFB3B330EE"
+    },
+    "middleApprovals": [
+      {
+        "height": 1495400,
+        "hash": "C61CC621D0318506E7AE8DE3E767B264EB315D077840B76F89D3A178D97DE432",
+        "signer": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a"
+      },
+      {
+        "height": 1495405,
+        "hash": "AC77168544A2FD0561F48E64757161A6A2FAEE800B461CE7A4EB7E23C4226B1D",
+        "signer": "g1cxwfnv33s4rz3ggcdl58pyaz0svhr9x9v3l4h3"
+      }
+    ],
+    "finalSigner": "g1xwxxnvsqfcv88wk0y43q5s7n5lcp3hzll797xy",
+    "height": 1495409,
+    "hash": "FFE475208DA87B676AAE661EBEB9E8DCCD9C315D8906738019E2FEB2E47504C9"
+  },
+  "replay": {
+    "issueBatches": [
+      {
+        "height": 1495276,
+        "hash": "8BCC7C235905ACA67B1E65D5808B758A19491571B134EF8F041E80BA98AD9291"
+      },
+      {
+        "height": 1495279,
+        "hash": "FE6BF4A522473D70EB3EE990D234B191D7C9E54900E9B1814B811549FA89C1C6"
+      }
+    ],
+    "snapshot": {
+      "height": 1495364,
+      "hash": "5B55523DC3683CD31206B6F772F5BB0B078D95EE14E0F2CF8E3D00AFB3B330EE",
+      "time": 1795939572
+    },
+    "roster": [
+      {
+        "id": 1,
+        "issuer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "holder": "g1gh7fv8dwwcjky5vzndtnqrmxvsh0puh70tklul",
+        "alias": "Test Team 1",
+        "start": 1795943160,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 2,
+        "issuer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "holder": "g1cxwfnv33s4rz3ggcdl58pyaz0svhr9x9v3l4h3",
+        "alias": "Test Team 3",
+        "start": 1795944960,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 3,
+        "issuer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "holder": "g1k9u3y6nhz3scw5sycjvujq6gahvvhp58ssa9g0",
+        "alias": "Test Team 5",
+        "start": 1795939560,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 4,
+        "issuer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "holder": "g1ed7hp8nvatf55zfwy0kw9qfg20cq34d2008u8n",
+        "alias": "Test Team 7",
+        "start": 1795940460,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 5,
+        "issuer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "holder": "g1wzp9t3d6yfgrcx82yk3smms4m3psccc3hyf2zn",
+        "alias": "Test Team 9",
+        "start": 1795941360,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 6,
+        "issuer": "g1nqku45rmvn80670d4we4z92degjwjp6nhm7ucq",
+        "holder": "g1vehfu0x3hskcrfmd2tm2deme8x56rxnuud5gnq",
+        "alias": "Test Team 11",
+        "start": 1795942260,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 7,
+        "issuer": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+        "holder": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+        "alias": "Test Team 2",
+        "start": 1795944060,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 8,
+        "issuer": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+        "holder": "g1xwxxnvsqfcv88wk0y43q5s7n5lcp3hzll797xy",
+        "alias": "Test Team 4",
+        "start": 1795945860,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 9,
+        "issuer": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+        "holder": "g1q8kznushm9fkdx9mxjhmsada4ll4mml0lw9j5h",
+        "alias": "Test Team 6",
+        "start": 1795939560,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 10,
+        "issuer": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+        "holder": "g1wfq6cuqw0a8xyptnu3kx65rm8fvdkudzs8uq4r",
+        "alias": "Test Team 8",
+        "start": 1795940460,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 11,
+        "issuer": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+        "holder": "g1mjj8j88axsf9vxg4thdfuy7dt949t7x5ee2xhf",
+        "alias": "Test Team 10",
+        "start": 1795941360,
+        "revision": 1,
+        "active": true
+      },
+      {
+        "id": 12,
+        "issuer": "g1xseh7aad3pesfwn9g2u4dxn7gl466m6k0yrh4q",
+        "holder": "g1t3h37tz5jruujlzlwndhxmwup2vx34rr2a4r9p",
+        "alias": "Test Team 12",
+        "start": 1795942260,
+        "revision": 1,
+        "active": true
+      }
+    ],
+    "preferences": [
+      {
+        "slotId": 1,
+        "slotRevision": 1,
+        "holder": "g1gh7fv8dwwcjky5vzndtnqrmxvsh0puh70tklul",
+        "kind": "needs-move",
+        "acceptableSlotIds": [
+          7
+        ]
+      },
+      {
+        "slotId": 7,
+        "slotRevision": 1,
+        "holder": "g1pv9rp868aqa9dkmxag2aweas2q00nvncz6548a",
+        "kind": "needs-move",
+        "acceptableSlotIds": [
+          2
+        ]
+      },
+      {
+        "slotId": 2,
+        "slotRevision": 1,
+        "holder": "g1cxwfnv33s4rz3ggcdl58pyaz0svhr9x9v3l4h3",
+        "kind": "needs-move",
+        "acceptableSlotIds": [
+          8
+        ]
+      },
+      {
+        "slotId": 8,
+        "slotRevision": 1,
+        "holder": "g1xwxxnvsqfcv88wk0y43q5s7n5lcp3hzll797xy",
+        "kind": "needs-move",
+        "acceptableSlotIds": [
+          1
+        ]
+      }
+    ],
+    "focusSlot": 1
+  }
+}
