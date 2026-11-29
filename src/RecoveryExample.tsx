@@ -31,7 +31,9 @@ type HostedFixture = {
   chain: string;
   synthetic: boolean;
   replay: ReplayInputs;
-  duringClinic: TxRef & { realm: string; clinic: number; proposal: number; before: Reservation[] };
+  duringClinic: TxRef & {
+    realm: string; clinic: number; proposal: number; before: Reservation[]; after: Reservation[];
+  };
 };
 type ExampleFixture = { hosted: HostedFixture } | { archive: RecoveryFixture };
 const hostedReceipt = "/v4/clinic/10/proposal/1";
@@ -56,7 +58,7 @@ async function readHostedFixture(signal: AbortSignal): Promise<HostedFixture> {
   const fixture: HostedFixture = await response.json();
   const { replay, duringClinic } = fixture;
   if (fixture.chain !== NETWORK || !fixture.synthetic || duringClinic?.realm !== RECOVERY_REALM ||
-    duringClinic.clinic !== 10 || duringClinic.proposal !== 1 || duringClinic.before?.length !== 4 ||
+    duringClinic.clinic !== 10 || duringClinic.proposal !== 1 || duringClinic.before?.length !== 4 || duringClinic.after?.length !== 4 ||
     replay?.roster?.length !== 12 || replay.preferences?.length !== 4 ||
     !Number.isSafeInteger(replay.snapshot?.time) || !Number.isSafeInteger(replay.snapshot?.height) ||
     !replay.roster.some(slot => slot.id === replay.focusSlot)) throw new Error("Clinic replay unavailable");
@@ -189,13 +191,43 @@ function RecoveryWorkspace({ fixture }: { fixture: ExampleFixture }) {
     {hosted && <section className="panel example-onyx" aria-labelledby="example-onyx-heading">
       <div className="example-onyx-heading"><div>
         <h2 id="example-onyx-heading">What settled on Onyx</h2>
-        <p className="muted">In the recorded test, four teams approved their exact moves. The last approval settled all four bookings in one transaction. The other eight kept their times.</p>
-        <a className="caption example-snapshot" href={blockLink(snapshot.height)}>Roster at proposal · {formatBlock(snapshot.height)}</a>
+        <p className="muted">In the recorded test, four teams approved their exact moves. The last approval settled all four bookings in one transaction. The other eight bookings stayed unchanged.</p>
+        <a className="caption example-snapshot" href={txLink(snapshot.hash)}>Proposal transaction · {formatBlock(snapshot.height)}</a>
       </div><a className="button secondary" href={hostedReceipt}>Open confirmed Onyx receipt</a></div>
+      <HostedRosterComparison fixture={hosted} />
       <a className="caption example-snapshot" href="/example">Try the nine-request example</a>
     </section>}
     {archive && <ArchiveProofs fixture={archive} />}
   </div>;
+}
+
+function HostedRosterComparison({ fixture }: { fixture: HostedFixture }) {
+  const { replay, duringClinic } = fixture;
+  const confirmedById = new Map(duringClinic.after.map(slot => [slot.id, slot]));
+  const desks = [...new Set(replay.roster.map(slot => slot.issuer))];
+  const rosterByTime = [...replay.roster].sort((left, right) => left.start - right.start);
+
+  return <details className="example-roster-proof">
+    <summary>Compare all 12 bookings</summary>
+    <p className="muted">This comparison applies the receipt’s four moves to the recorded proposal roster. Eight bookings stayed unchanged.</p>
+    <div className="example-roster-desks">
+      {desks.map((issuer, index) => <table key={issuer}>
+        <caption>{index === 0 ? "Desk A" : "Desk B"}</caption>
+        <thead><tr><th scope="col">Time (WAT)</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+        <tbody>
+          {rosterByTime.filter(slot => slot.issuer === issuer).map(slot => {
+            const confirmed = confirmedById.get(slot.id);
+            return <tr key={slot.id} className={confirmed ? "example-roster-changed" : undefined}>
+              <th scope="row">{localTime(slot.start)}</th>
+              <td>{slot.alias}</td>
+              <td>{confirmed ? <strong>{confirmed.alias}</strong> : <>{slot.alias} <small>Unchanged</small></>}</td>
+            </tr>;
+          })}
+        </tbody>
+      </table>)}
+    </div>
+    <a className="caption example-snapshot" href={txLink(duringClinic.hash)}>Settlement transaction · {formatBlock(duringClinic.height)}</a>
+  </details>;
 }
 
 function ArchiveProofs({ fixture }: { fixture: RecoveryFixture }) {

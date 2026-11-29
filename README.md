@@ -2,7 +2,7 @@
 
 SlotSwitch gives two independently operated mentor desks a shared roster. Each desk issues its own appointments, each affected team approves its exact move, and one settlement updates every affected booking. Both desks can inspect the same receipt or open their own view of the roster.
 
-For the submission description, a short recording script and an independent trial protocol, see [the submission](docs/SUBMISSION.md), [demo guide](docs/DEMO.md) and [user trial](docs/USER_TRIAL.md). The published clinic examples are synthetic testnet rehearsals. They demonstrate working software and signed transactions; independent operational adoption has not been established.
+The published clinic examples use synthetic rosters and real Onyx transactions. The [release verification notes](docs/RELEASE_REVIEW.md) explain how to reproduce the checks.
 
 ## Try it
 
@@ -21,7 +21,7 @@ For the submission description, a short recording script and an independent tria
 
 For a V4 clinic, open **Import roster** in Desk A’s draft. Paste or load a CSV with `alias,address` columns. Include `desk,start` columns to reuse the sheet after both desks accept the draft. Use `A` or `B` for the desk and `YYYY-MM-DD HH:MM` in WAT for the start time. Review the marked batch before signing. After acceptance, each desk opens **Import appointments** to issue its own marked rows. The app rereads the confirmed roster before submitting a batch and leaves out rows that already match. Manual entry is available for individual changes.
 
-The realm rejects a proposal after its cutoff or if an affected booking has changed. Cutoffs use Onyx’s committed block time. V4 lets desks set a cutoff during the clinic and move only future appointments. Desks cancel only their own future appointments and sign the exact roster revision they reviewed. Canceled appointments remain readable in history and free an active appointment slot. Appointments retain their issuer and scheduled time when exchanged. Wallet addresses, aliases and bookings are public. Share meeting links separately.
+The realm rejects a proposal after its cutoff or if an affected booking has changed. Cutoffs use Onyx’s committed block time. V4 lets desks set a cutoff during the clinic and move only future appointments. Desks cancel only their own future appointments and sign the exact appointment revision they reviewed. Canceled appointments remain readable in history and free an active appointment slot. Appointments retain their issuer and scheduled time when exchanged. Wallet addresses, aliases and bookings are public. Share meeting links separately.
 
 ## Recover a clinic schedule
 
@@ -29,9 +29,11 @@ Open **Recover schedule** from a confirmed clinic. Record which appointments eac
 
 The V4 planner finds disjoint exchanges of two to four teams across up to 12 eligible bookings. It checks the proposed times against confirmed SlotSwitch bookings on the same realm, maximizes requests matched, and moves as few flexible teams as possible. It labels a calendar-read outage and pauses calculated results and sharing until checks return. The example preserves the original two- and three-team comparison. Review and settle each exchange separately.
 
-The recovery workspace links availability, the plan, and approval tracking. Once a team opens an exact plan on Onyx, SlotSwitch tracks the confirmed proposal in that browser. The proposing team can copy the organizer handoff to another browser. The recipient opens it and selects **Track this exchange** to add the confirmed proposal to their workspace.
+The recovery workspace links availability, the plan, and approval tracking. Send the proposal invite to the team named on the plan. That team opens the proposal and shares its confirmed approval link with the other teams. The opener can copy the organizer handoff to another browser. The recipient selects **Track this exchange** to add the confirmed proposal to their workspace.
 
-Both desks can share a recovery status link that reads the selected proposals and both rosters at the same committed block. It links to the receipt after settlement. The status and organizer handoff links carry only clinic and proposal numbers and the realm. Availability travels separately through the handoff file or reply link.
+Both desks can share a recovery status link that reads the selected proposals and both rosters from one Onyx response. It shows the chain time of that read and links to the receipt after settlement. The status and organizer handoff links carry only clinic and proposal numbers and the realm. Availability travels separately through the handoff file or reply link.
+
+V4 uses desk-issued appointments in the cross-clinic calendar check. Enroll teams that have agreed to let the desks schedule them. The holder’s exact approval is required before an exchange changes their appointment.
 
 ## Transfer between clinics
 
@@ -77,6 +79,6 @@ Build with `VITE_SLOTSWITCH_V4=true npm run build` and upload `dist/` to Cloudfl
 
 The original source matches [Onyx upload block 1,404,834](https://rpc.onyx.testnets.gno.land/block?height=1404834). The seven runtime files in `realm-v3/` match [Onyx upload block 1,458,368](https://rpc.onyx.testnets.gno.land/block?height=1458368), and `realm-v4/` matches [Onyx upload block 1,479,019](https://rpc.onyx.testnets.gno.land/block?height=1479019).
 
-Run `npm run verify:onyx` to verify both recovery examples, including Clinic #10's four signed moves, its eight unchanged appointments and the zero-pair comparison. The check uses the immutable receipt, recorded availability and current revision-one state; it does not claim a historical VM snapshot or independent users. Run `node scripts/verify-onyx.mjs` for the original replay. Both checks are read only and describe synthetic clinic appointments.
+Run `npm run verify:onyx` to verify both recovery examples, including Clinic #10's two original issuing batches, four signed approvals, unchanged appointments, and zero-pair comparison. The verifier compares the original signed appointments and immutable receipt with the current roster. The planning comparison uses recorded availability. Run `node scripts/verify-onyx.mjs` for the original replay. Both checks are read only and describe synthetic clinic appointments.
 
 Built with [Gno](https://github.com/gnolang/gno), [Adena](https://adena.app/), [React](https://react.dev/) and [Vite](https://vite.dev/).

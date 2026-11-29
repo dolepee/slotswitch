@@ -6,28 +6,36 @@ import { proposalIdFromLink, readRecoveryStatusSnapshot, readStatusLink, recover
 
 const origin = "https://slotswitch.dolepee.com";
 
-test("a tracking refresh pins both rosters and all proposal reads to one committed height", async t => {
+test("a tracking refresh reads the calendar and the exact proposals in one Onyx evaluation", async t => {
   const reads = JSON.parse(readFileSync(new URL("./fixtures/gnodev-reads.json", import.meta.url), "utf8"));
   const requested = [];
+  const struct = (...Fields) => ({ V: { "@type": "/gno.StructValue", Fields } });
+  const list = (...List) => ({ V: { "@type": "/gno.ArrayValue", List } });
+  const chainTime = 1795899604;
+  const bytes = Buffer.alloc(8);
+  bytes.writeBigInt64LE(BigInt(chainTime));
+  const calendar = struct(reads["Clinic(1)"].results[0], reads["Roster(1)"].results[0],
+    { T: { value: "32" }, N: bytes.toString("base64") }, list());
+  let proposals = list(reads["Proposal(1,1)"].results[0], reads["Proposal(1,5)"].results[0]);
   t.mock.method(globalThis, "fetch", async input => {
     const url = new URL(input);
-    if (url.pathname === "/status") return Response.json({ result: {
-      node_info: { network: "onyx-1" },
-      sync_info: { latest_block_height: "1484011", latest_block_time: "2026-11-28T21:00:04Z" },
-    } });
+    assert.equal(url.pathname, "/abci_query");
     const data = Buffer.from(url.searchParams.get("data").slice(2), "hex").toString("utf8");
-    const expression = data.slice(RECOVERY_REALM.length + 1);
-    requested.push([expression, url.searchParams.get("height")]);
-    assert.ok(reads[expression]);
-    return Response.json({ result: { response: { ResponseBase: { Data: Buffer.from(JSON.stringify(reads[expression])).toString("base64") } } } });
+    requested.push([data, url.searchParams.get("height")]);
+    const reply = { results: [struct(calendar, proposals)] };
+    return Response.json({ result: { response: { ResponseBase: { Data: Buffer.from(JSON.stringify(reply)).toString("base64") } } } });
   });
   const snapshot = await readRecoveryStatusSnapshot(1, RECOVERY_REALM, [1, 5]);
-  assert.equal(snapshot.height, 1484011);
+  assert.equal(snapshot.chainTime, chainTime);
   assert.equal(snapshot.roster.length, 4);
   assert.deepEqual(snapshot.proposals.map(proposal => proposal.id), [1, 5]);
   assert.deepEqual(requested, [
-    ["Roster(1)", "1484011"], ["Proposal(1,1)", "1484011"], ["Proposal(1,5)", "1484011"],
+    [`${RECOVERY_REALM}.struct{Schedule RecoveryScheduleView; Exchanges []ProposalView}{RecoverySchedule(1), []ProposalView{Proposal(1,1),Proposal(1,5)}}`, null],
   ]);
+  await assert.rejects(readRecoveryStatusSnapshot(1, RECOVERY_REALM, [1, 1]), /Invalid recovery references/);
+  assert.equal(requested.length, 1);
+  proposals = list(reads["Proposal(1,5)"].results[0], reads["Proposal(1,1)"].results[0]);
+  await assert.rejects(readRecoveryStatusSnapshot(1, RECOVERY_REALM, [1, 5]), /unexpected recovery proposal/);
 });
 
 test("a recovery status link carries only its version, clinic, realm and proposal ids", () => {

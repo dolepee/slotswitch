@@ -15,17 +15,20 @@ assert.equal(snapshot.issues.length, roster.length);
 assert.deepEqual(snapshot.issues.at(-1), { height: snapshot.height, hash: snapshot.hash });
 await readTip();
 
-async function verifiedCall(ref, account, method, args, realm = REALM) {
+async function verifiedTransaction(ref, account, action, intent, realm) {
   assert.ok(Number.isSafeInteger(ref.height) && ref.height > 0);
   assert.match(ref.hash, /^[0-9A-F]{64}$/);
-  const pending = { candidate: ref.hash, account, method, args: args.map(String), realm,
-    action: method, start: ref.height, locatedHeight: ref.height };
+  const pending = { ...intent, candidate: ref.hash, account, realm, action, start: ref.height, locatedHeight: ref.height };
   let checked = await findResult(pending);
   if (checked.unavailable) checked = await findResult(pending);
-  assert.ok(!checked.mismatch, `${method} in block ${ref.height} differs from the expected call.`);
-  assert.ok(checked.result, `${method} in block ${ref.height} is unverified.`);
+  assert.ok(!checked.mismatch, `${action} in block ${ref.height} differs from the expected calls.`);
+  assert.ok(checked.result, `${action} in block ${ref.height} is unverified.`);
   assert.deepEqual(checked.result.ref, { height: ref.height, hash: ref.hash });
   return checked.result;
+}
+
+function verifiedCall(ref, account, method, args, realm = REALM) {
+  return verifiedTransaction(ref, account, method, { method, args: args.map(String) }, realm);
 }
 
 const [{ block }, originalClinic] = await Promise.all([rpc("block", { height: snapshot.height }), readClinic(clinic)]);
@@ -163,7 +166,7 @@ async function verifyDuringClinic(record) {
     assert.deepEqual(receipt.after[index], after);
     assert.deepEqual(roster.find(slot => slot.id === after.id), after);
   }
-  return { receipt, roster, openedAt, argumentsForCycle };
+  return { current, receipt, roster, openedAt, argumentsForCycle };
 }
 
 assert.deepEqual([fixture.duringClinic.clinic, fixture.duringClinic.proposal], [1, 1]);
@@ -190,18 +193,39 @@ const recovered = findRecoveryPlan(replay.roster, replay.preferences, { chainTim
 assert.deepEqual([recovered.optimal.rescued, recovered.pairOnly.rescued], [4, 0]);
 assert.deepEqual(recovered.optimal.cycles.map(cycle => cycle.slots), [featured.receipt.before]);
 
-// The immutable receipt supplies the old values for the changed bookings.
-// The other eight have never changed, as shown by their on-chain revisions.
-assert.equal(featured.roster.length, 12);
-const beforeById = new Map(featured.receipt.before.map(slot => [slot.id, slot]));
-const reconstructed = featured.roster.map(slot => {
-  const before = beforeById.get(slot.id);
-  if (before) return before;
+// Use the original signed issuance calls to establish that all twelve appointments existed before the proposal.
+assert.equal(replay.roster.length, 12);
+assert.equal(featured.current.issuers.length, 2);
+assert.equal(replay.issueBatches.length, featured.current.issuers.length);
+replay.roster.forEach((slot, index) => {
+  assert.equal(slot.id, index + 1);
   assert.equal(slot.revision, 1);
-  return slot;
+  assert.equal(slot.active, true);
+  assert.equal(featured.current.teams.find(team => team.address === slot.holder)?.alias, slot.alias);
 });
-assert.deepEqual(replay.roster, reconstructed);
+assert.ok(replay.issueBatches[0].height < replay.issueBatches[1].height);
+await Promise.all(replay.issueBatches.map(async (ref, index) => {
+  const issuer = featured.current.issuers[index];
+  const appointments = replay.roster.filter(slot => slot.issuer === issuer);
+  assert.equal(appointments.length, 6);
+  assert.ok(ref.height < replay.snapshot.height);
+  const calls = appointments.map(slot => ({ method: "Issue", args: [hosted.duringClinic.clinic, slot.start, slot.holder].map(String) }));
+  const result = await verifiedTransaction(ref, issuer, "Issue batch", { calls }, RECOVERY_REALM);
+  assert.equal(result.error, undefined);
+  const indexed = await rpc("tx", { hash: `0x${ref.hash}` });
+  assert.equal(Number(indexed.height), ref.height);
+  const issuedIds = [...atob(indexed.tx_result.ResponseBase.Data).matchAll(/\((\d+) int\)/g)].map(match => Number(match[1]));
+  assert.deepEqual(issuedIds, appointments.map(slot => slot.id));
+}));
+
+// Apply the immutable receipt to that baseline and check the complete table shown in the replay.
+assert.deepEqual(hosted.duringClinic.before, featured.receipt.before);
+assert.deepEqual(hosted.duringClinic.after, featured.receipt.after);
+const confirmedById = new Map(featured.receipt.after.map(slot => [slot.id, slot]));
+const finalRoster = replay.roster.map(slot => confirmedById.get(slot.id) ?? slot);
+assert.deepEqual(featured.roster, finalRoster);
+assert.equal(replay.roster.filter(slot => !confirmedById.has(slot.id)).length, 8);
 
 console.log(`Onyx recovery verified: ${roster.length} initial Issue calls, 8 of 9 matched versus 4 of 9 with pairs, ` +
   `${settlements.length} settlements, ${refusals.length} expected refusals, ${crossClinicSettlements.length} V3 receipts, ` +
-  "the V4 early-settlement refusal, and Clinic #10’s four approvals, four recovered bookings and eight unchanged bookings.");
+  "the V4 early-settlement refusal, and Clinic #10’s 12 original Issue calls, four approvals, four recovered bookings and eight unchanged bookings.");

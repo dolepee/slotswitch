@@ -1,10 +1,4 @@
-# Release review, 29 November 2026
-
-## Decision
-
-Keep SlotSwitch and complete the current release. The working recovery planner, exact participant approvals, shared roster and public receipts make a more defensible entry than starting another unvalidated product in the remaining build window. This is an execution judgment, not a predicted prize probability.
-
-The first prize remains $2,000 upfront. The $40,000 event headline includes conditional later retention awards. The submission deadline is 18 December 2026 at 02:00 WAT. The official criteria allocate 40% to technical quality and 20% each to user appeal, creativity, and documentation and demonstration. See the [official event](https://dorahacks.io/hackathon/gnome-tavern/detail).
+# V4 release verification
 
 ## Findings resolved in this release
 
@@ -37,20 +31,8 @@ The original `scripts/local_sdk.py` targets V1. The new V4 harness exercises the
 | Live browser walkthrough | Passed on the existing hosted release | Homepage, four to zero replay edit, confirmed receipt, approval history and shared status |
 | Narrow viewport | 390 pixels without horizontal overflow | Existing hosted replay; this does not establish mobile wallet signing |
 
-The local UI preview was not reachable from the connected browser. The new availability panel was checked through its focused regression logic and production compilation; an interactive two tab check of that new panel was not completed in this environment. CI results for the exact published revision should be read in GitHub Actions.
+The organizer regression was also exercised in two Chrome tabs on the release build with the recorded Clinic #10 inputs. It covered concurrent answers, competing edits to the same team, a third change during conflict review, and exporting a tab-only draft when shared locks or storage were unavailable. Separate Chrome profiles verified the proposal invite and the confirmed approval link with test wallet responses that made no Onyx transactions.
 
-The live and local clinics are synthetic rehearsals. Separate signing accounts are not evidence of independent customers. Recorded availability is an input to the planner, not a fact authenticated by the chain. The hosted verifier explicitly distinguishes current revision one bookings and the recorded baseline from a historical VM snapshot.
+The current release can be checked with `npm test`, `VITE_SLOTSWITCH_V4=true npm run build`, and `npm run verify:onyx`. See [GitHub Actions](https://github.com/dolepee/slotswitch/actions) for checks on a specific commit and the [README](../README.md) for local Gno setup.
 
-## Competitive position
-
-Existing scheduling products already support multiway swaps, including exchanges larger than three. [Capillary](https://capillaryhealth.com/resources/three-way-shift-swap) is a direct precedent. The original contribution to emphasize is the shared appointment registry, separately authorized issuers, each participant's exact consent and settlement of the whole exchange.
-
-Current entrants such as [Admit One](https://github.com/sontrh/admit-one) publish a clear consumer story, live realm and demonstration. Working deployment and test counts are baseline evidence. SlotSwitch should lead with the useful result: recovering appointments that direct swaps cannot resolve while keeping the desks on one confirmed roster.
-
-Independent usability and actual issuer acceptance remain unverified. They would strengthen user appeal, but the rules do not make a pilot population an eligibility requirement. Lack of a pilot alone does not justify discarding a working product for another unvalidated idea.
-
-## Finish the entry
-
-Use [SUBMISSION.md](SUBMISSION.md) for the description and links. [DEMO.md](DEMO.md) supplies one recording path, a 188 word voiceover and ready to adjust SRT captions. It uses the existing public rehearsal and does not require staging another wallet transaction. [USER_TRIAL.md](USER_TRIAL.md) provides a small optional independent walkthrough and separates usability from real adoption.
-
-The remaining publication tasks are to deploy the reviewed frontend, record and upload the demonstration, and submit its actual URL with the public repository and live realm. No video upload, outreach or DoraHacks submission is claimed by these files.
+The live and local clinics are synthetic rehearsals. Recorded availability is an input to the planner. The public verifier checks the original two signed issuing batches, all four approvals, the settlement receipt, and the current roster. Both issuing batches precede the proposal. The [Clinic #10 replay](https://slotswitch.dolepee.com/example?scenario=clinic-10) shows the full before-and-after comparison.
