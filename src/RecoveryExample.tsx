@@ -161,9 +161,10 @@ function RecoveryWorkspace({ fixture }: { fixture: ExampleFixture }) {
           <button className="example-reset" type="button" onClick={() => { setPreferences(inputs.preferences); setSelectedId(inputs.focusSlot); }}
             disabled={preferences === inputs.preferences && selectedId === inputs.focusSlot}>Reset sample</button></div>
         <p className="muted">{hosted ? (selected.id === inputs.focusSlot && focusAlternate ?
-          `Uncheck ${focusAlternate.alias}’s time to see what happens when ${selected.alias} can’t take it. Changes only affect this replay.` :
-          "Change which times this team can take. Changes only affect this replay.") :
+          `Uncheck ${focusAlternate.alias}’s time to see what happens when ${selected.alias} can’t take it.` :
+          "Change which times this team can take.") :
           "Try removing Team D’s time from Team F’s availability."}</p>
+        {hosted && <p className="caption">Changing availability reruns the planner in your browser. The Onyx receipt below still shows the original settlement.</p>}
         <div className="example-controls">
           <label>Team<select value={selected.id} onChange={event => setSelectedId(Number(event.currentTarget.value))}>
             {roster.map(slot => <option key={slot.id} value={slot.id} disabled={hosted && slot.start <= snapshot.time}>{slot.alias}{hosted && slot.start <= snapshot.time ? " (started)" : ""}</option>)}
