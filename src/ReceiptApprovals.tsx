@@ -23,7 +23,10 @@ export function ReceiptApprovals({ realm, proposal, receipt }: { realm: string; 
   return <section className="panel receipt-approvals" aria-labelledby="receipt-approvals-heading">
     <h2 id="receipt-approvals-heading">Approval history</h2>
     <p className="muted">The original bookings held through the first three approvals. The fourth approval moved all four bookings in one transaction.</p>
-    <a href={txLink(history[history.length - 1].hash)}>View settlement transaction</a>
+    <div className="button-row">
+      {proofPath === "/hosted-recovery-v5-proof.json" && <a href="/clinic-4-proof/">Read the approval proof without JavaScript</a>}
+      <a href={txLink(history[history.length - 1].hash)}>View settlement transaction</a>
+    </div>
     <ol>
       {history.map(event => <li key={event.hash}>
         <div className="receipt-approval-step">

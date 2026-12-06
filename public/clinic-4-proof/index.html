@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The four recorded Adena approvals and original Onyx settlement for SlotSwitch Clinic #4.">
+  <title>Clinic #4 approval proof · SlotSwitch</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="canonical" href="https://slotswitch.dolepee.com/clinic-4-proof/">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f3f5fb; color: #18223c; font: 1rem/1.55 system-ui, sans-serif; }
+    main { max-width: 66rem; margin: auto; padding: clamp(1rem, 5vw, 4rem); }
+    h1 { font-size: clamp(2rem, 5vw, 3.1rem); line-height: 1.12; margin: .6rem 0; }
+    h2 { margin: 0 0 .55rem; line-height: 1.25; }
+    p { margin: .7rem 0; max-width: 68ch; }
+    a { color: #2838a1; text-underline-offset: .2em; }
+    a:focus-visible, .table-wrap:focus-visible { outline: 3px solid #2838a1; outline-offset: 3px; }
+    nav, ul { display: flex; align-items: baseline; flex-wrap: wrap; gap: .4rem 1rem; padding: 0; }
+    ul { list-style: none; margin-bottom: 0; }
+    .panel { padding: clamp(.85rem, 3vw, 1.6rem); margin-top: 1.5rem; border: 1px solid #d9dfed; background: #fff; border-radius: .8rem; }
+    .table-wrap { overflow-x: auto; margin-top: .7rem; }
+    table { border-collapse: collapse; width: 100%; min-width: 30rem; }
+    caption { text-align: left; padding-bottom: .5rem; }
+    th, td { padding: .65rem; border-bottom: 1px solid #d9dfed; text-align: left; vertical-align: top; }
+    thead { background: #eef0fb; }
+    code { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <main>
+    <nav aria-label="SlotSwitch"><a href="/">SlotSwitch</a><a href="/example?scenario=clinic-v5-4">Try the wallet-free replay</a></nav>
+    <h1>Four approvals, one settlement</h1>
+    <p>V5 Clinic #4 on Onyx testnet. The roster is synthetic. Four test wallets signed the original exchange through Adena.</p>
+    <p>The first three approvals left both rosters intact. The fourth approval moved all four holders together in block <strong>1,495,409</strong>. Eight of the 12 original bookings stayed in place.</p>
+
+    <section class="panel" aria-labelledby="approvals">
+      <h2 id="approvals">Recorded approvals</h2>
+      <div class="table-wrap" role="region" aria-label="Approval table" tabindex="0">
+        <table>
+          <caption>Original and replacement appointments in WAT (UTC+1), November 29, 2026.</caption>
+          <thead><tr><th scope="col">Holder</th><th scope="col">Gave up</th><th scope="col">Received</th><th scope="col">Signed action and block</th></tr></thead>
+          <tbody>
+          <tr>
+            <th scope="row">Test Team 1</th>
+            <td>Desk A · 10:06</td>
+            <td>Desk B · 10:21</td>
+            <td>Proposed and approved<br><a href="https://rpc.onyx.testnets.gno.land/tx?hash=0x5B55523DC3683CD31206B6F772F5BB0B078D95EE14E0F2CF8E3D00AFB3B330EE" aria-label="Raw Onyx transaction for Test Team 1, block 1,495,364">Block 1,495,364 · raw transaction</a></td>
+          </tr>
+          <tr>
+            <th scope="row">Test Team 2</th>
+            <td>Desk B · 10:21</td>
+            <td>Desk A · 10:36</td>
+            <td>Approved<br><a href="https://rpc.onyx.testnets.gno.land/tx?hash=0xC61CC621D0318506E7AE8DE3E767B264EB315D077840B76F89D3A178D97DE432" aria-label="Raw Onyx transaction for Test Team 2, block 1,495,400">Block 1,495,400 · raw transaction</a></td>
+          </tr>
+          <tr>
+            <th scope="row">Test Team 3</th>
+            <td>Desk A · 10:36</td>
+            <td>Desk B · 10:51</td>
+            <td>Approved<br><a href="https://rpc.onyx.testnets.gno.land/tx?hash=0xAC77168544A2FD0561F48E64757161A6A2FAEE800B461CE7A4EB7E23C4226B1D" aria-label="Raw Onyx transaction for Test Team 3, block 1,495,405">Block 1,495,405 · raw transaction</a></td>
+          </tr>
+          <tr>
+            <th scope="row">Test Team 4</th>
+            <td>Desk B · 10:51</td>
+            <td>Desk A · 10:06</td>
+            <td>Approved and settled<br><a href="https://rpc.onyx.testnets.gno.land/tx?hash=0xFFE475208DA87B676AAE661EBEB9E8DCCD9C315D8906738019E2FEB2E47504C9" aria-label="Raw Onyx transaction for Test Team 4, block 1,495,409">Block 1,495,409 · raw transaction</a></td>
+          </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="verify">
+      <h2 id="verify">Verify the recorded result</h2>
+      <p>This is a static summary of the original settlement. Changes to availability in the replay run the planner in your browser.</p>
+      <ul>
+        <li><a href="https://onyx.testnets.gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotswitch/v5:4/receipt/1">Native Gno receipt</a></li>
+        <li><a href="/v5/clinic/4/proposal/1">Live SlotSwitch receipt</a></li>
+        <li><a href="/v5/clinic/4?desk=a">Desk A roster</a></li>
+        <li><a href="/v5/clinic/4?desk=b">Desk B roster</a></li>
+        <li><a href="/hosted-recovery-v5-proof.json">Recorded proof data (JSON)</a></li>
+        <li><a href="https://github.com/dolepee/slotswitch">Public source</a></li>
+      </ul>
+      <p>From the repository, run <code>npm ci</code> and <code>npm test</code> to run the 58 frontend tests. <code>npm run verify:onyx</code> checks the original bookings, approvals, settlement and resulting roster against public Onyx.</p>
+    </section>
+  </main>
+</body>
+</html>

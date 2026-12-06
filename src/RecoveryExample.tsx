@@ -226,6 +226,7 @@ function HostedProof({ fixture }: { fixture: HostedFixture }) {
       </li>)}
     </ul>}
     {liveV5 && <div className="button-row example-desk-links">
+      {clinic === 4 && proposal === 1 && <a href="/clinic-4-proof/">Read the approval proof without JavaScript</a>}
       <a href={`${roster}?desk=a`}>Desk A roster</a>
       <a href={`${roster}?desk=b`}>Desk B roster</a>
     </div>}
