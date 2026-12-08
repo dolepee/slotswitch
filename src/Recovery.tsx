@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
-import { NETWORK, REALM, deadlineTime, hasRecoveryWorkspace, localTime, readClinic, readProposal, readRecoverySchedule, readRoster, readTip } from "./chain.ts";
-import type { Clinic, Reservation } from "./chain.ts";
+import { NETWORK, REALM, deadlineTime, hasRecoveryWorkspace, localTime, readClinic, readProposal, readRecoverySchedule, readRecoveryView, readRoster, readTip } from "./chain.ts";
+import type { Clinic, Proposal, Reservation } from "./chain.ts";
 import { clinicHref, clinicLabel, proposalHref } from "./routes.ts";
 import { findRecoveryPlan } from "./recovery.ts";
-import type { RecoveryPreference } from "./recovery.ts";
+import type { RecoveryCycle, RecoveryPreference } from "./recovery.ts";
 import { answerKey, handoffChanges, isBookingRef, isCurrent, isPreference, makeHandoff, maxHandoffBytes, mergeHandoff, readHandoff, refFor, reviewHandoff } from "./Recovery.handoff.ts";
 import type { AvailabilityHandoff, BookingRef, SavedAvailability } from "./Recovery.handoff.ts";
 import { applyAvailabilityEdit, boundedAvailability, withAvailabilityLock } from "./Recovery.availability.ts";
 import type { AvailabilityEdit } from "./Recovery.availability.ts";
 import { maxStatusProposals, readStatusLink, readTrackedExchanges, recoveryHandoffHref, recoveryStatusHref, recoveryTrackingKey, saveTrackedExchanges } from "./Recovery.status.ts";
 import { ShareLink } from "./Recovery.ShareLink.tsx";
+import { recoveryBackup } from "./recoveryBackup.ts";
+import type { BackupSnapshot } from "./recoveryBackup.ts";
 import { RecoveryStatus } from "./RecoveryStatus.tsx";
 import { RecoveryTeamSummary, RecoveryWorkspace } from "./RecoveryWorkspace.tsx";
 import { lastProposal, type Wallet } from "./wallet.ts";
@@ -78,7 +80,7 @@ function availabilitySummary(clinic: Clinic, eligible: Reservation[], entry: Rec
   return `${entry.kind === "needs-move" ? "Needs a move" : "Can help"} · ${times || "No eligible alternatives"}`;
 }
 
-function availableSlots({ clinic, roster, chainTime }: RecoveryData) {
+function availableSlots({ clinic, roster, chainTime }: Pick<RecoveryData, "clinic" | "roster" | "chainTime">) {
   if (!clinic.accepted || chainTime >= clinic.cutoff) return [];
   return roster.filter(slot => slot.active && slot.holder && slot.start > chainTime + 1)
     .sort((a, b) => a.start - b.start || a.id - b.id);
@@ -503,6 +505,67 @@ function RecoveryPlanner({ data, hasFreshRead, response, tracked }: {
   </>;
 }
 
+function BackupRotation({ snapshot, original, realm }: { snapshot: BackupSnapshot; original: Proposal; realm: string }) {
+  const [excluded, setExcluded] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [notice, setNotice] = useState("");
+  const active = useRef(true);
+  const lock = useRef(false);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const { clinic } = snapshot;
+  const proposalId = original.id;
+  const saved = readPreferences(clinic.id, realm, availableSlots(snapshot));
+  const result = recoveryBackup(snapshot, proposalId, excluded, saved, original);
+
+  async function review(cycle: RecoveryCycle) {
+    if (lock.current) return;
+    lock.current = true;
+    setChecking(true);
+    setNotice("");
+    try {
+      const fresh = await readRecoveryView(clinic.id, realm, snapshot.proposals.map(p => p.id));
+      const latest = recoveryBackup(fresh, proposalId, excluded, readPreferences(clinic.id, realm, availableSlots(fresh)), original);
+      const prior = cycle.slots.map(refFor);
+      const match = latest.cycles.find(item => item.slots.length === prior.length && item.slots.every((slot, i) => isCurrent(prior[i], slot)));
+      if (!active.current) return;
+      if (fresh.chainTime < snapshot.chainTime || latest.state !== "ready" || !match) {
+        setNotice("The schedule or exchange changed. Refresh statuses and review the backup again.");
+        return;
+      }
+      window.location.assign(linkFor(clinic.id, realm, { plan: match.slots.map(refFor) }));
+    } catch {
+      if (active.current) setNotice("Onyx could not confirm the replacement. No invitation was opened.");
+    } finally {
+      lock.current = false;
+      if (active.current) setChecking(false);
+    }
+  }
+  const excludedName = result.choices.find(slot => slot.holder === excluded)?.alias;
+  return <section aria-label={`Backup for exchange #${proposalId}`}>
+    <h4>Find another rotation</h4>
+    <p className="caption">Use availability saved in this browser. This changes no bookings or approvals.</p>
+    <label htmlFor={`backup-team-${proposalId}`}>Team that can’t move</label>
+    <select id={`backup-team-${proposalId}`} value={excluded} disabled={checking} onChange={event => { setExcluded(event.currentTarget.value); setNotice(""); }}>
+      <option value="">Choose a team</option>
+      {result.choices.map(slot => <option key={slot.id} value={slot.holder}>{slot.alias || `Booking #${slot.id}`}</option>)}
+    </select>
+    {result.state !== "choose" && result.state !== "unavailable" && <>
+      <p role="status">{result.rescued} remaining {result.rescued === 1 ? "request can" : "requests can"} be recovered.
+        {excludedName && ` This backup does not move ${excludedName}.`}</p>
+      {result.state === "draft" && <p className="notice">Draft only. Ask the team that opened the original to withdraw it, or wait until it can no longer settle. Keep this panel open to check the withdrawal.</p>}
+      {!result.cycles.length && <p>No compatible backup with the saved availability and confirmed calendars. Check with the remaining teams or import the other desk’s answers.</p>}
+      {result.cycles.map(cycle => <div key={cycle.slots.map(slot => slot.id).join("-")} className="recovery-cycle">
+        <ExchangeSteps slots={cycle.slots} clinic={clinic} />
+        {result.state === "ready" && <button type="button" className="button secondary" disabled={checking}
+          onClick={() => void review(cycle)}>{checking ? "Checking Onyx…" : "Review as a new proposal"}</button>}
+      </div>)}
+      {result.remaining.length > 0 && <p className="caption">Still needs a time: {new Intl.ListFormat("en").format(result.remaining.map(slot => slot.alias || `Booking #${slot.id}`))}.</p>}
+      {result.state === "ready" && result.cycles.length > 0 && <p className="caption">Every affected team must approve its exact new move. Prior approvals do not carry over.</p>}
+    </>}
+    {notice && <p className="notice" role="status">{notice}</p>}
+  </section>;
+}
+
 function RecoveryRequest({ data, request, hasFreshRead }: { data: RecoveryData; request: BookingRef; hasFreshRead: boolean }) {
   const [response, setResponse] = useState<RecoveryPreference>();
   const slot = availableSlots(data).find(candidate => isCurrent(request, candidate));
@@ -746,7 +809,8 @@ export function Recovery({ id, refresh, wallet, realm = REALM, readOnly = false 
   const workspaceStatus = data && !readOnly && !invalidLink && hasRecoveryWorkspace(realm) &&
     (!link || "response" in link || "track" in link) && <RecoveryStatus
       clinic={data.clinic} realm={realm} refresh={refresh}
-      trackedIds={tracked} incomingId={incomingId} updateTracking={updateTracking} />;
+      trackedIds={tracked} incomingId={incomingId} updateTracking={updateTracking}
+      renderBackup={(snapshot, original) => <BackupRotation key={original.id} snapshot={snapshot} original={original} realm={realm} />} />;
   return <div className="recovery">
     <header className="page-head recovery-head">
       <div><a className="recovery-breadcrumb" href={clinicHref(id, realm)}>← {clinicLabel(id, realm)}</a><h1>{title}</h1>

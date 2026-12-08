@@ -335,12 +335,12 @@ export async function readRecoveryView(clinic: number, realm: string, ids: reado
   // qeval endpoint does not guarantee the caller's requested historical height.
   const [calendar, exchanges] = array(await evaluate(
     `struct{Schedule RecoveryScheduleView; Exchanges []ProposalView}{RecoverySchedule(${clinic}), []ProposalView{${selected}}}`, realm));
-  const { roster, chainTime } = parseRecoverySchedule(clinic, calendar);
+  const schedule = parseRecoverySchedule(clinic, calendar);
   const proposals = list(exchanges).map(parseProposal);
   if (proposals.length !== ids.length || proposals.some((proposal, index) => proposal.clinic !== clinic || proposal.id !== ids[index])) {
     throw new ChainError("Onyx returned an unexpected recovery proposal.");
   }
-  return { roster, proposals, chainTime };
+  return { ...schedule, proposals };
 }
 export const readProposal = async (clinic: number, id: number, realm = REALM, height?: number) =>
   parseProposal(await evaluate(`Proposal(${clinic},${id})`, realm, height));

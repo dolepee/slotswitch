@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
-import { deadlineTime, localTime, readProposal } from "./chain.ts";
+import type { FormEvent, ReactNode } from "react";
+import { CONSENT_REALM, deadlineTime, localTime, readProposal } from "./chain.ts";
 import type { Clinic, Proposal, Reservation } from "./chain.ts";
 import { clinicHref, proposalHref } from "./routes.ts";
-import { maxStatusProposals, proposalIdFromLink, readRecoveryStatusSnapshot, recoveryStatusHref } from "./Recovery.status.ts";
+import { maxStatusProposals, proposalIdFromLink, readRecoveryStatusSnapshot, recoveryHandoffHref, recoveryStatusHref } from "./Recovery.status.ts";
+import { canConsiderBackup, canResumeBackup } from "./recoveryBackup.ts";
+import type { BackupSnapshot } from "./recoveryBackup.ts";
 import { ShareLink } from "./Recovery.ShareLink.tsx";
 
 const statuses: Record<string, string> = {
@@ -56,6 +58,7 @@ export function RecoveryStatus(props: {
 } | {
   clinic: Clinic; realm: string; refresh: number;
   sharedIds?: undefined; trackedIds: number[]; incomingId?: number; updateTracking: (id: number, track: boolean) => boolean;
+  renderBackup?: (snapshot: BackupSnapshot, original: Proposal) => ReactNode;
 }) {
   const { clinic, realm, refresh, sharedIds } = props;
   const ids = sharedIds ?? props.trackedIds;
@@ -67,6 +70,8 @@ export function RecoveryStatus(props: {
   const [feedback, setFeedback] = useState("");
   const [reload, setReload] = useState(0);
   const addingLock = useRef(false);
+  const [backup, setBackup] = useState<Proposal>();
+  const backupId = backup?.id;
 
   useEffect(() => {
     if (!ids.length) return;
@@ -136,12 +141,26 @@ export function RecoveryStatus(props: {
     {ids.length > 0 && <ul className="recovery-status-exchanges">
       {ids.map(id => {
         const proposal = snapshot?.proposals.find(item => item.id === id);
+        const backupAvailable = realm === CONSENT_REALM && !unavailable && snapshot && proposal &&
+          (backup && backup.id === id ? canResumeBackup(snapshot.clinic, proposal, snapshot.chainTime, backup) :
+            canConsiderBackup(snapshot.clinic, proposal, snapshot.chainTime));
         return <li key={id}>
           <div><h3>Exchange #{id}</h3><ExchangeStatus proposal={proposal} unavailable={unavailable} /></div>
           <div className="recovery-status-actions"><a href={proposalHref(clinic.id, id, realm)}>
             {proposal?.state === "settled" ? "Open receipt" : "Open proposal"}</a>
+            {backupAvailable && (sharedIds ?
+              <a href={recoveryHandoffHref(clinic.id, realm, id, location.origin)}>Open in recovery workspace</a> :
+              !props.sharedIds && props.renderBackup && <button type="button" className="button secondary"
+                aria-expanded={backupId === id} aria-controls={`backup-exchange-${id}`}
+                onClick={() => setBackup(current => current?.id === id ? undefined : proposal)}>
+                {backupId === id ? "Close backup plan" : "Find another rotation"}
+              </button>)}
             {!sharedIds && <button type="button" className="button secondary" aria-label={`Remove exchange #${id} from this list`}
               disabled={adding} onClick={() => update(id, false, `Exchange #${id} removed from this list.`)}>Remove</button>}</div>
+          {!props.sharedIds && backupId === id && <div id={`backup-exchange-${id}`} className="recovery-backup">
+            {backupAvailable && snapshot && backup ? props.renderBackup?.(snapshot, backup) :
+              <p role="status" className="caption">Backup paused. Check the current exchange and clinic status.</p>}
+          </div>}
         </li>;
       })}
     </ul>}
