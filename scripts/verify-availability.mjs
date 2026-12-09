@@ -7,5 +7,5 @@ const inputs = replay ? { roster: replay.roster, preferences: replay.preferences
 const baseline = recompute(inputs, duringClinic?.after ?? fixture.after);
 const pairsOnly = recompute({ ...inputs, maxCycleSize: 2 }).optimum;
 const changedAvailability = replay ? recompute({ ...inputs, preferences: inputs.preferences.map(p => p.slotId === replay.focusSlot ? { ...p, acceptableSlotIds: [] } : p) }).optimum : undefined;
-console.log(JSON.stringify({ baseline, pairsOnly, changedAvailability, scope: "offline supplied availability; not live calendar verification" }, null, 2));
+console.log(JSON.stringify({ baseline, pairsOnly, changedAvailability, scope: "offline supplied availability; not live calendar verification", maxCycleSize: inputs.maxCycleSize ?? 4, supportedParticipants: 16, search: "exhaustive within the stated cycle size; refuses oversized inputs" }, null, 2));
 if (baseline.allocationOptimal === false) process.exitCode = 1;
