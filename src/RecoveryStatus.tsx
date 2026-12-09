@@ -157,6 +157,9 @@ export function RecoveryStatus(props: {
               </button>)}
             {!sharedIds && <button type="button" className="button secondary" aria-label={`Remove exchange #${id} from this list`}
               disabled={adding} onClick={() => update(id, false, `Exchange #${id} removed from this list.`)}>Remove</button>}</div>
+          {!sharedIds && realm === CONSENT_REALM && !unavailable && proposal?.state === "closed" &&
+            backupId !== id && snapshot?.clinic.accepted && snapshot.chainTime < snapshot.clinic.cutoff &&
+            <p className="caption">The old exchange is closed. This tab no longer has its original details. <a href="#recovery-plan">Start a new recovery plan</a> with the remaining availability. Every affected team must approve again.</p>}
           {!props.sharedIds && backupId === id && <div id={`backup-exchange-${id}`} className="recovery-backup">
             {backupAvailable && snapshot && backup ? props.renderBackup?.(snapshot, backup) :
               <p role="status" className="caption">Backup paused. Check the current exchange and clinic status.</p>}

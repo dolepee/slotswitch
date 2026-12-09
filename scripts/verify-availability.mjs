@@ -1,0 +1,11 @@
+import { readFile } from "node:fs/promises";
+import { recompute } from "../src/planRecompute.ts";
+const file = process.argv[2];
+const fixture = JSON.parse(await readFile(file ?? new URL("../public/hosted-recovery-v5-proof.json", import.meta.url), "utf8"));
+const { replay, duringClinic } = fixture;
+const inputs = replay ? { roster: replay.roster, preferences: replay.preferences, chainTime: replay.snapshot.time } : fixture;
+const baseline = recompute(inputs, duringClinic?.after ?? fixture.after);
+const pairsOnly = recompute({ ...inputs, maxCycleSize: 2 }).optimum;
+const changedAvailability = replay ? recompute({ ...inputs, preferences: inputs.preferences.map(p => p.slotId === replay.focusSlot ? { ...p, acceptableSlotIds: [] } : p) }).optimum : undefined;
+console.log(JSON.stringify({ baseline, pairsOnly, changedAvailability, scope: "offline supplied availability; not live calendar verification" }, null, 2));
+if (baseline.allocationOptimal === false) process.exitCode = 1;

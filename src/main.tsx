@@ -5,6 +5,7 @@ import type { RealmVersion } from "./chain.ts";
 import { ClinicPage, NewClinic } from "./ClinicApp.tsx";
 import { ExchangeMap } from "./ExchangeMap.tsx";
 import { Replay } from "./Replay.tsx";
+import { Practice } from "./Practice.tsx";
 import { Recovery } from "./Recovery.tsx";
 import { RecoveryExample, featuredRecoveryReceipt, recoveryExampleHref } from "./RecoveryExample.tsx";
 import { SignerSetup } from "./SignerSetup.tsx";
@@ -40,6 +41,7 @@ function Home() {
         <h1>Two mentor desks. <span>One confirmed roster.</span></h1>
         <p className="hero-lead">Recover appointments when teams need a new time. Each desk issues its own appointments. Every affected team approves its new time, then one Onyx transaction updates both rosters together.</p>
         <a className="button primary hero-example" href={recoveryExampleHref}>Try schedule recovery <span aria-hidden="true">→</span></a>
+        <p><a className="text-action" href="/practice">Practise recovering a clinic without a wallet <span aria-hidden="true">→</span></a></p>
       </div>
       {v4Enabled && <section className="hero-proof" aria-labelledby="hero-proof-title">
         <h2 id="hero-proof-title">Four bookings recovered after opening</h2>
@@ -158,6 +160,11 @@ function useSignerBalance(address: string | undefined, walletRevision: number) {
 }
 
 function App() {
+  if (location.pathname === "/practice" || location.pathname === "/practice/") return <main className="frame main" id="main"><Practice /></main>;
+  return <LiveApp />;
+}
+
+function LiveApp() {
   const [refresh, setRefresh] = useState(0);
   const [setupOpen, setSetupOpen] = useState(false);
   const [installed, setInstalled] = useState(() => Boolean(window.adena));

@@ -323,7 +323,10 @@ export function RecoveryExample() {
     });
     return () => controller.abort();
   }, [hosted]);
-  if (fixture) return <RecoveryWorkspace fixture={fixture} />;
+  if (fixture) return <>
+    <p className="caption">Want to try what happens when a team can no longer move? <a href="/practice">Practise replacing a rotation</a>.</p>
+    <RecoveryWorkspace fixture={fixture} />
+  </>;
   return <section className="panel narrow" aria-live="polite">
     <h1>{hosted ? "Recover four bookings after opening" : "Recover a schedule across two desks"}</h1>
     <p className="muted">{failed ? "The sample could not load. Open the confirmed clinic to see the finished schedule." : "Loading the recorded clinic."}</p>

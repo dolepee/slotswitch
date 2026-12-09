@@ -87,3 +87,10 @@ The original source matches [Onyx upload block 1,404,834](https://rpc.onyx.testn
 Run `npm run verify:onyx` to verify the featured V5 recovery and the earlier examples. The verifier checks both original issuing batches, the four signed approvals, the receipt, the current roster, and the four holder-confirmed V5 replacements. The planning comparison uses recorded availability. Run `node scripts/verify-onyx.mjs` for the original replay. Both checks are read only and describe synthetic clinic appointments.
 
 Built with [Gno](https://github.com/gnolang/gno), [Adena](https://adena.app/), [React](https://react.dev/) and [Vite](https://vite.dev/).
+
+### Verify a recovery
+
+Try the organiser practice from the home page or public recovery example. It simulates four separate approvals and does not connect a wallet or change bookings.
+
+- `npm run verify:plan -- 4 1` checks the public Onyx settlement against the current roster. Later changes can make the live roster differ from that historical receipt.
+- `npm run verify:availability` independently checks the committed Clinic 4 replay inputs and the saved allocation without querying Onyx. It maximizes requests moved, then minimizes helpers, and accepts any equally good valid allocation. This is not proof of live or historical availability on chain.
