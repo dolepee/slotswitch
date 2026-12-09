@@ -4,6 +4,7 @@ import { NETWORK, REALM, deadlineTime, hasRecoveryWorkspace, localTime, readClin
 import type { Clinic, Proposal, Reservation } from "./chain.ts";
 import { clinicHref, clinicLabel, proposalHref } from "./routes.ts";
 import { findRecoveryPlan } from "./recovery.ts";
+import { nextAvailabilityQuestion } from "./recoveryQuestion.ts";
 import type { RecoveryCycle, RecoveryPreference } from "./recovery.ts";
 import { answerKey, handoffChanges, isBookingRef, isCurrent, isPreference, makeHandoff, maxHandoffBytes, mergeHandoff, readHandoff, refFor, reviewHandoff } from "./Recovery.handoff.ts";
 import type { AvailabilityHandoff, BookingRef, SavedAvailability } from "./Recovery.handoff.ts";
@@ -274,6 +275,7 @@ function RecoveryPlanner({ data, hasFreshRead, response, tracked }: {
   const [conflict, setConflict] = useState<AvailabilityEdit>();
   const [availabilityBusy, setAvailabilityBusy] = useState(false);
   const [editorRevision, setEditorRevision] = useState(0);
+  const [checkOneAnswer, setCheckOneAnswer] = useState(false);
   const [tabOnly, setTabOnly] = useState(!navigator.locks?.request);
   const answersRef = useRef(preferences);
   const availabilityOperation = useRef(false);
@@ -293,6 +295,11 @@ function RecoveryPlanner({ data, hasFreshRead, response, tracked }: {
     return count + eligible.filter(to => preference.acceptableSlotIds.includes(to.id) && hasConflict(data, from, to)).length;
   }, 0);
   const requested = validPreferences.filter(entry => entry.kind === "needs-move").length;
+  const questionFresh = hasFreshRead && data.conflicts !== undefined && !changedElsewhere && !availabilityBusy;
+  const question = checkOneAnswer && questionFresh && plan?.unresolved.length ? nextAvailabilityQuestion(eligible, preferences, {
+    chainTime, cutoff: clinic.cutoff, maxCycleSize: maxCycleSize(realm), fresh: questionFresh,
+    canMove: (from, to) => !hasConflict(data, from, to),
+  }) : undefined;
 
   useEffect(() => {
     const changed = (event: StorageEvent) => {
@@ -501,6 +508,22 @@ function RecoveryPlanner({ data, hasFreshRead, response, tracked }: {
       </div>
       {plan && plan.unresolved.length > 0 && <div className="recovery-unmatched"><h3>Still needs a time</h3>
         <ul>{plan.unresolved.map(slot => <li key={slot.id}>{slot.alias} <span>{slotLabel(clinic, slot)}</span></li>)}</ul></div>}
+      {hasRecoveryWorkspace(realm) && (Boolean(plan?.unresolved.length) || (checkOneAnswer && !questionFresh)) &&
+        <div className="notice recovery-next-answer">
+          <h3>Could one more answer help?</h3>
+          <p className="caption">Check whether a team that has not replied could help unblock requests already recorded here.</p>
+          {!questionFresh ? <p role="status">Refresh the calendar and load any newer answers before checking.</p> :
+            !checkOneAnswer ? <button type="button" className="button secondary" onClick={() => setCheckOneAnswer(true)}>Check one more answer</button> :
+            question ? <>
+              <p role="status"><strong>Could {question.team.alias} take {slotLabel(clinic, question.time)}?</strong> If yes, {question.possible} of {requested} recorded requests could match, up from {question.current}.</p>
+              <p className="caption">This is an estimate, not a new plan. Availability and approval are still needed. Nothing has been changed or sent.</p>
+              <button type="button" className="button secondary" onClick={() => {
+                setSelected(question.team.id);
+                setShowRequest(true);
+                document.getElementById("recovery-availability")?.focus();
+              }}>Open availability request for {question.team.alias}</button>
+            </> : <p role="status">No single new answer matches all recorded requests with the saved availability and current calendars.</p>}
+        </div>}
     </section>
   </>;
 }
