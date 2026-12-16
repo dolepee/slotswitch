@@ -147,7 +147,7 @@ small { font-size: .76rem; }
 .roster-row div > span, .move small { display: block; font-size: .76rem; color: var(--subtle); margin-top: 3px; }
 .roster-row strong, .move strong, .draft li { overflow-wrap: anywhere; }
 .tag { display: inline-flex; border-radius: 20px; width: fit-content; padding: 4px 9px; color: var(--subtle); background: #202637; line-height: 1.3; font-size: .72rem; font-weight: 680; text-transform: capitalize; white-space: nowrap; }
-.tag.confirmed, .changed .tag { color: #a5ead3; background: #e0edda; }
+.tag.confirmed, .changed .tag { color: #205139; background: #e0edda; }
 .booking > .button, .booking > .tag { margin-top: 14px; }
 .clinic-team-view .booking { background: #273043; border-color: #ccd7fa; }
 .clinic-team-view .booking h2 { font-size: 2.35rem; font-variant-numeric: tabular-nums; }
@@ -213,7 +213,7 @@ input[type=radio] { margin: 0; accent-color: var(--primary); }
 .replay-description { min-height: 110px; }
 .approve-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin-block: 13px; }
 .approve-list span { font-weight: 700; padding: 8px 6px; border: 1px solid var(--line); text-align: center; border-radius: 7px; font-size: .83rem; }
-.approve-list .checked { background: #e0edda; color: #a5ead3; border-color: #c6d9bd; }
+.approve-list .checked { background: #e0edda; color: #235135; border-color: #c6d9bd; }
 .approve-list small { display: block; font-weight: 500; }
 .replay-proof { min-height: 42px; margin: 4px 0 10px; }
 .proof-link { display: flex; width: fit-content; flex-direction: column; align-items: flex-start; gap: 2px; font-size: .82rem; }

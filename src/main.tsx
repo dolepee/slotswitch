@@ -29,6 +29,7 @@ if (v5Enabled) enabledVersions.push(5);
 const currentRealm = v5Enabled ? CONSENT_REALM : v4Enabled ? RECOVERY_REALM : v3Enabled ? RELEASE_REALM : REALM;
 const currentTransfer = v3Enabled ? currentRealm : TRANSFER_REALM;
 const currentNew = realmPrefix(currentRealm) + "/new";
+const headerLinks = {createHref: currentNew, transfers: transfersEnabled ? transferRoot(currentTransfer) : undefined};
 
 function Mark() {
   return <span className="mark" aria-hidden="true"><i /><i /></span>;
@@ -163,7 +164,7 @@ function useSignerBalance(address: string | undefined, walletRevision: number) {
 }
 
 function App() {
-  if (location.pathname === "/practice" || location.pathname === "/practice/") return <><a className="skip" href="#main">Skip to content</a><UnifiedHeader /><main className="frame main" id="main"><Practice /></main><UnifiedFooter /></>;
+  if (location.pathname === "/practice" || location.pathname === "/practice/") return <><a className="skip" href="#main">Skip to content</a><UnifiedHeader {...headerLinks} /><main className="frame main" id="main"><Practice /></main><UnifiedFooter /></>;
   return <LiveApp />;
 }
 
@@ -175,10 +176,14 @@ function LiveApp() {
   const setupTrigger = useRef<HTMLElement | null>(null);
   const path = location.pathname.split("/").filter(Boolean);
   const versioned = enabledVersions.find(version => version > 1 && path[0] === `v${version}`);
-  const route = versioned ? path.slice(1) : path;
+  // Static proof pages have no build flags. Keep their current transfer alias
+  // separate from the historical unversioned transfer links and IDs.
+  const currentTransferOverview = transfersEnabled && path.length === 2 &&
+    path[0] === "transfers" && path[1] === "current";
+  const route = currentTransferOverview ? ["transfers"] : versioned ? path.slice(1) : path;
   const isTransfer = transfersEnabled && route[0] === "transfers" && (route.length === 1 || (route.length === 2 && safeId(route[1])));
   const create = route.length === 1 && route[0] === "new";
-  const realm = versioned ? realmForVersion(versioned) :
+  const realm = versioned ? realmForVersion(versioned) : currentTransferOverview ? currentTransfer :
     isTransfer ? TRANSFER_REALM : create ? currentRealm : REALM;
   const connectedWallet = useWallet(() => setRefresh(previous => previous + 1), realm, setupOpen);
   const onyxAddress = connectedWallet.account?.chainId === NETWORK ? connectedWallet.account.address : undefined;
@@ -251,7 +256,7 @@ function LiveApp() {
       created?.kind === "transfer" && isTransfer && route.length === 1 ? `${transferRoot(realm)}/${created.id}` : undefined;
   return <>
     <a className="skip" href="#main">Skip to content</a>
-    <UnifiedHeader transfers={transfersEnabled ? transferRoot(currentTransfer) : undefined} wallet={          <button id="wallet-controls" ref={setupButton} className="button secondary wallet-button" type="button"
+    <UnifiedHeader {...headerLinks} wallet={          <button id="wallet-controls" ref={setupButton} className="button secondary wallet-button" type="button"
             onClick={setupOpen ? closeSetup : openSetup} aria-expanded={setupOpen} aria-controls={setupOpen ? "signer-setup" : undefined}
             title={connectedWallet.account ? `Adena account ${shortAddress(connectedWallet.account.address)}` : undefined}>
             {walletSetupLabel}

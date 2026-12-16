@@ -89,7 +89,7 @@ The release workflow runs the frontend tests and both production builds, the V4 
 
 ## Deployment
 
-Build with `VITE_SLOTSWITCH_V5=true npm run build` to open new clinics in V5, or `VITE_SLOTSWITCH_V4=true npm run build` to open new clinics in V4. The selected realm must be active on Onyx before publishing its build. Build output contains the static practice at `dist/booth-rescue/index.html` and proof at `dist/booth-rescue-proof.html`; Vite copies the practice script, stylesheet, font, icon, and shared stylesheet from `public/`. Their [source SHA-256 manifest](docs/booth-rescue-static-assets.sha256) records the captured production bytes. Once built, run `npm run preview` and open `/booth-rescue/` and `/booth-rescue-proof.html`. Neither requires a wallet.
+Build with `VITE_SLOTSWITCH_V5=true npm run build` to open new clinics in V5, or `VITE_SLOTSWITCH_V4=true npm run build` to open new clinics in V4. The selected realm must be active on Onyx before publishing its build. Build output contains the static practice at `dist/booth-rescue/index.html` and proof at `dist/booth-rescue-proof.html`; Vite copies the practice script, stylesheet, font, icon, and shared stylesheet from `public/`. Their [source SHA-256 manifest](docs/booth-rescue-static-assets.sha256) pins the packaged Booth Rescue source bytes. Once built, run `npm run preview` and open `/booth-rescue/` and `/booth-rescue-proof.html`. Neither requires a wallet.
 
 The V5 build reproduces these website sources and the reviewed homepage entry. Hosting configuration, historical immutable asset retention, onchain deployments, and other separately maintained pages are not reproduced by `npm run build`. The V5 build retains the older clinic and transfer routes and the distinct Clinic #4 proof.
 

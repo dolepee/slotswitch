@@ -14,7 +14,7 @@ function practice() {
   return module.exports;
 }
 
-test("packaged Booth Rescue practice/assets/proof match their captured public bytes", () => {
+test("packaged Booth Rescue practice/assets/proof match their source manifest", () => {
   const rows = text("docs/booth-rescue-static-assets.sha256").trim().split("\n");
   assert.equal(rows.length, 8);
   for (const row of rows) {
