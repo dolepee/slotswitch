@@ -2,12 +2,16 @@
 
 **Start with [Booth Rescue practice](https://slotswitch.dolepee.com/booth-rescue/).** Veto Team B’s 10:30 route, run the permitted 10:55 fallback, and check which holder can request review. Try both vetoes to see both original appointments retained. The practice is an offline-capable simulation, not a signed transaction or admission to a booth.
 
+**Start with the [signed Onyx clinic roster](https://onyx.testnets.gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/booth_rescue/slotswitch/v1:1).** No wallet is needed to read it. One more team booked; no existing team lost its booking.
+
 **Verify the two separate Onyx rehearsals** in the [human-readable receipt library](https://slotswitch.dolepee.com/booth-rescue-proof.html) and [pinned source and proof guide](https://github.com/dolepee/slotswitch/blob/201e0400b48b3a003a38c2641eea91b315726551/docs/booth-rescue-proof.md):
 
 - **Booking rescue (24 calls, earlier intake v1):** a veto preserved both confirmed bookings; the permitted fallback added a third while leaving the unused vacancy open. This run does not validate intake v2.
 - **Review requests (separate 16-call intake v2 lifecycle):** after a consented swap the former holder was refused, the current holder could request review once, and cancellation preserved historical records while clearing the current claim. This is not proof of attendance, completion, or a mainnet rehearsal.
 
-The [mainnet Booth Rescue core](https://gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/booth_rescue/slotswitch/v1) is a package reference, not a sample clinic or end-to-end onboarding path. The booking behavior above is evidenced on Onyx.
+Intake has no separate time cutoff. Only the current holder of an active, confirmed revision can request review, once per revision. Cancellation ends eligibility without deleting history.
+
+The [mainnet Booth Rescue core](https://gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/booth_rescue/slotswitch/v1) and [mainnet intake v2](https://gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/booth_rescue/intake/v2) are deployed package references, not evidence of a mainnet rehearsal. The booking behavior above is evidenced on Onyx.
 
 SlotSwitch gives two independently operated mentor desks a shared roster. Each desk issues its own appointments, each affected team approves its exact move, and one settlement updates every affected booking. Both desks can inspect the same receipt or open their own view of the roster.
 
