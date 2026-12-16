@@ -16,6 +16,7 @@ import type { Wallet } from "./wallet.ts";
 import { allowClinicLink, clinicHref, proposalHref, realmPrefix, transferRoot } from "./routes.ts";
 import { v3Enabled, v4Enabled, v5Enabled } from "./deployment.ts";
 import "./style.css";
+import { UnifiedHeader, UnifiedFooter } from "./UnifiedChrome.tsx";
 
 const safeId = (value: string | undefined) =>
   value && /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : undefined;
@@ -38,20 +39,13 @@ function Home() {
   return <div className="hero">
     <div className="hero-intro">
       <div>
-        <h1>Two mentor desks. <span>One confirmed roster.</span></h1>
-        <p className="hero-lead">Recover appointments when teams need a new time. Each desk issues its own appointments. Every affected team approves its new time, then one Onyx transaction updates both rosters together.</p>
-        <a className="button primary hero-example" href={recoveryExampleHref}>Try schedule recovery <span aria-hidden="true">→</span></a>
-        <p><a className="text-action" href="/practice">Practise recovering a clinic without a wallet <span aria-hidden="true">→</span></a></p>
+        <p className="ss-kicker">Booth Rescue · Mentor clinics</p><h1>Make room. <span>Keep every booking.</span></h1>
+        <p className="hero-lead">Two desks have one shared roster. Veto one route and use the other approved route to fit in a waitlisted team without taking anyone’s booking away.</p>
+        <a className="button primary hero-example" href="/booth-rescue/">Try Booth Rescue <span aria-hidden="true">→</span></a>
+        <p><a className="text-action" href="/booth-rescue-proof.html">Read the Onyx proof <span aria-hidden="true">→</span></a></p>
       </div>
-      {v4Enabled && <section className="hero-proof" aria-labelledby="hero-proof-title">
-        <h2 id="hero-proof-title">Four bookings recovered after opening</h2>
-        <p>Pair swaps matched none of these requests. All four bookings moved together, and the other eight stayed in place.</p>
-        <a className="text-action" href={featuredRecoveryReceipt}>Read the confirmed Onyx receipt <span aria-hidden="true">→</span></a>
-        <p className="hero-proof-source">{v5Enabled ? "Synthetic V5 Clinic #4 on Onyx testnet" : "Synthetic clinic on Onyx testnet"}</p>
-      </section>}
-    </div>
     <section className="access" id="clinic-access" aria-labelledby="access-title">
-      <h2 id="access-title">Find your appointment</h2>
+      <h2 id="access-title" tabIndex={-1}>Find your appointment</h2>
       <p className="muted" id="clinic-help">Paste the clinic link from your desk, or enter its number.</p>
       <form className="access-form" onSubmit={event => {
         event.preventDefault();
@@ -82,7 +76,16 @@ function Home() {
       </form>
       <div className="access-desk"><span>Running a mentor desk?</span><a className="text-action" href={currentNew}>Create a clinic <span aria-hidden="true">→</span></a></div>
     </section>
-    <ExchangeMap />
+    </div>
+        <div className="ss-practice-links"><a href="/practice"><strong>Clinic practice</strong><span>Withdraw and recover an exchange.</span></a><a href={recoveryExampleHref}><strong>Earlier recovery example</strong><span>Replay the separate clinic rotation.</span></a></div>
+    <section className="ss-record-grid" aria-label="How the clinic works"><ExchangeMap />
+      {v4Enabled && <section className="hero-proof" aria-labelledby="hero-proof-title">
+        <p className="ss-kicker">FIELD RECORD / CLINIC 04</p><h2 id="hero-proof-title">Four bookings recovered.</h2>
+        <p>Pair swaps matched none of these requests. All four bookings moved together, and the other eight stayed in place.</p>
+        <a className="text-action" href={featuredRecoveryReceipt}>Read the confirmed Onyx receipt <span aria-hidden="true">→</span></a>
+        <p className="hero-proof-source">{v5Enabled ? "Synthetic V5 Clinic #4 on Onyx testnet" : "Synthetic clinic on Onyx testnet"}</p>
+      </section>}
+    </section>
   </div>;
 }
 
@@ -160,7 +163,7 @@ function useSignerBalance(address: string | undefined, walletRevision: number) {
 }
 
 function App() {
-  if (location.pathname === "/practice" || location.pathname === "/practice/") return <main className="frame main" id="main"><Practice /></main>;
+  if (location.pathname === "/practice" || location.pathname === "/practice/") return <><a className="skip" href="#main">Skip to content</a><UnifiedHeader /><main className="frame main" id="main"><Practice /></main><UnifiedFooter /></>;
   return <LiveApp />;
 }
 
@@ -203,6 +206,13 @@ function LiveApp() {
   useEffect(() => {
     if (setupOpen) document.getElementById("signer-setup-title")?.focus();
   }, [setupOpen]);
+  useEffect(() => {
+    if (window.location.pathname !== "/" || window.location.hash !== "#wallet-setup") return;
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    setupTrigger.current = setupButton.current;
+    setSetupOpen(true);
+  }, []);
+
 
   function openSetup() {
     if (!setupOpen && document.activeElement instanceof HTMLElement) setupTrigger.current = document.activeElement;
@@ -241,27 +251,14 @@ function LiveApp() {
       created?.kind === "transfer" && isTransfer && route.length === 1 ? `${transferRoot(realm)}/${created.id}` : undefined;
   return <>
     <a className="skip" href="#main">Skip to content</a>
-    <header className="site-header">
-      <div className="frame bar">
-        <a className="wordmark" href="/" aria-label="SlotSwitch home"><Mark /> SlotSwitch</a>
-        <nav aria-label="Main navigation">
-          <a href="/#clinic-access" aria-current={isClinic ? "page" : undefined}>Find a clinic</a>
-          <a href={currentNew} aria-current={create ? "page" : undefined}>Create clinic</a>
-          {transfersEnabled && <a href={transferRoot(currentTransfer)} aria-current={isTransfer ? "page" : undefined}>Transfers</a>}
-        </nav>
-        <div className="wallet-area">
-          <span className={`network${wallet.account && wallet.account.chainId !== NETWORK ? " wrong-network" : ""}`} title="Onyx testnet">
-            <i aria-hidden="true" /> Onyx <span>testnet</span>
-          </span>
-          <button ref={setupButton} className="button secondary wallet-button" type="button"
+    <UnifiedHeader transfers={transfersEnabled ? transferRoot(currentTransfer) : undefined} wallet={          <button id="wallet-controls" ref={setupButton} className="button secondary wallet-button" type="button"
             onClick={setupOpen ? closeSetup : openSetup} aria-expanded={setupOpen} aria-controls={setupOpen ? "signer-setup" : undefined}
             title={connectedWallet.account ? `Adena account ${shortAddress(connectedWallet.account.address)}` : undefined}>
             {walletSetupLabel}
-          </button>
-        </div>
-      </div>
-    </header>
+          </button>} />
+
     <main className="frame main" id="main">
+      {route.length > 0 && <div className="ss-workspace-label"><span>{isTransfer ? "Transfers" : recovery ? "Recovery workspace" : isClinic ? proposal ? "Proposal review" : "Clinic roster" : create ? "Desk setup" : "Evidence library"}</span><small>{archive && (isClinic || recovery || isTransfer) ? "Historical record · read only" : "Onyx testnet"}</small></div>}
       {setupOpen && <SignerSetup installed={installed} account={connectedWallet.account} balance={balance}
         connecting={connectedWallet.busy} signingBlocked={!connectedWallet.ready}
         connectionMessage={connectedWallet.message?.walletSetup ? connectedWallet.message.text : undefined}
@@ -276,12 +273,7 @@ function LiveApp() {
         <ClinicPage id={clinic} proposalId={proposal} refresh={refresh} wallet={wallet} realm={realm} readOnly={archive} /> :
         <section className="panel narrow"><h1>Page unavailable</h1><a href="/">Return to SlotSwitch →</a></section>}
     </main>
-    <footer className="frame site-footer">
-      <a className="wordmark" href="/"><Mark /> SlotSwitch</a>
-      <nav aria-label="Footer navigation"><a href={recoveryExampleHref} aria-current={example && location.pathname + location.search === recoveryExampleHref ? "page" : undefined}>Recovery example</a>
-        <a href="/demo" aria-current={replay ? "page" : undefined}>Replay</a>
-        <a href={`https://onyx.testnets.gno.land/${currentRealm.slice("gno.land/".length)}`}>View realm on Onyx <span aria-hidden="true">↗</span></a></nav>
-    </footer>
+    <UnifiedFooter />
   </>;
 }
 

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Read-only Onyx testnet evidence for SlotSwitch Booth Rescue.">
+<title>Booth Rescue | SlotSwitch Onyx proof</title>
+<style>
+:root{color-scheme:light;--ink:#172421;--muted:#4a5b54;--accent:#1f604b;--page:#f6f8f6;--line:#ccd8d0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:1rem/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:51rem;margin:auto;padding:clamp(1rem,4vw,2.5rem)}
+header{padding-block:1rem}
+.kicker{color:var(--accent);font-weight:700;margin:0}
+h1,h2{text-wrap:balance;line-height:1.2}
+h1{font-size:clamp(2.2rem,7vw,3.5rem);margin:.25rem 0 .5rem}
+h2{font-size:clamp(1.2rem,4vw,1.45rem);margin:0 0 .75rem}
+p{margin:.4rem 0 1rem;text-wrap:pretty}
+section{background:white;border:1px solid var(--line);border-radius:.75rem;margin:1rem 0;padding:clamp(1rem,4vw,1.5rem)}
+.scope{color:var(--muted);border-inline-start:.25rem solid var(--accent);padding-inline-start:.8rem}
+a{color:var(--accent);text-underline-offset:.2em;overflow-wrap:anywhere}
+a:focus-visible{outline:.18rem solid #a03d00;outline-offset:.16rem;border-radius:.13rem}
+ul{padding-inline-start:1.2rem}
+li+li{margin-top:.45rem}
+footer{border-top:1px solid var(--line);margin-top:1.5rem;padding-top:1rem;color:var(--muted)}
+@media print{body{background:white}section{break-inside:avoid}}
+</style>
+<link rel="stylesheet" href="/slot-unified.css">
+</head>
+<body><a class="ss-skip" href="#main">Skip to content</a><header class="ss-chrome ss-single"><div class="ss-wrap"><a class="ss-brand" href="/" aria-label="SlotSwitch home"><span aria-hidden="true">▰</span> SlotSwitch</a><nav class="ss-desktop-nav" aria-label="SlotSwitch navigation"><a href="/v5/new">Create clinic</a><a href="/practice">Clinic practice</a><a href="/booth-rescue/">Booth Rescue</a><a href="/v5/transfers">Transfers</a></nav><details class="ss-menu"><summary>Menu</summary><nav aria-label="SlotSwitch navigation"><a href="/v5/new">Create clinic</a><a href="/practice">Clinic practice</a><a href="/booth-rescue/">Booth Rescue</a><a href="/v5/transfers">Transfers</a></nav></details><div class="ss-wallet"><a href="/#wallet-setup">Wallet setup</a></div></div></header>
+<main class="ss-ledger" id="main"><p class="ss-kicker">Receipt library · Onyx testnet</p>
+<header>
+<p class="kicker">SlotSwitch · Onyx testnet</p>
+<h1>Booth Rescue proof</h1>
+<p>Two desks share a clinic schedule. A booking changes hands only after the required approvals.</p>
+<p class="scope">These are separate rehearsals with fictional bookings. Neither is a mainnet run. Intake records a review request, not admission, attendance, or completion.</p>
+</header>
+<section aria-labelledby="booking">
+<h2 id="booking"><span class="ss-step-number">01</span> Booking recovery · 24 Onyx calls</h2>
+<p>A veto preserved both confirmed bookings. The permitted alternate route added a third booking without touching the unused vacancy. This run used the earlier intake v1 and does not validate the v2 fix.</p>
+<ul>
+<li><a href="https://rpc.latest.testnets.gno.land/tx?hash=0xa7d684edd10b48d637062341c063872d8f268b5b97869bf35744452b06b77329">Veto preserved both bookings</a> · block 1,903,483</li>
+<li><a href="https://rpc.latest.testnets.gno.land/tx?hash=0x20626eb2ef50f96085c3dc0b164d2d726fabacfbef9b7297bf3d0a9a2213f2a3">Alternate route added a third booking</a> · block 1,903,485</li>
+</ul>
+</section>
+<section aria-labelledby="intake">
+<h2 id="intake"><span class="ss-step-number">02</span> Review requests · 16 Onyx calls, intake v2</h2>
+<p>After a consented swap, the former holder was refused and the replacement holder could submit one review request. A duplicate was refused. Cancellation cleared the current claim and preserved both historical revision records.</p>
+<ul>
+<li><a href="https://rpc.latest.testnets.gno.land/tx?hash=0x850e6730af1b8cd8f1509ac38dada48a8c80016db340dacf81c87080bf09d932">Replacement holder’s request recorded</a> · block 1,904,212</li>
+<li><a href="https://rpc.latest.testnets.gno.land/tx?hash=0xa2731931346a17592ed9a3abba59420306af7f2f699b4ba74eb14112271de1cd">Canceled holder’s request refused</a> · block 1,904,243</li>
+</ul>
+</section>
+<footer>
+<p>This guide reads offline. The receipt links need internet and open raw Onyx transaction records. For the full receipt list, source and reproducible tests, see the <a href="https://raw.githubusercontent.com/dolepee/slotswitch/201e0400b48b3a003a38c2641eea91b315726551/docs/booth-rescue-proof.md">pinned GitHub proof guide (Markdown)</a>.</p>
+</footer>
+</main>
+<footer class="ss-footer"><div class="ss-wrap"><a class="ss-brand" href="/">SlotSwitch</a><nav aria-label="Evidence and help"><a href="/example">Recovery example</a><a href="/demo">Historical replay</a><a href="/clinic-4-proof/">Audit receipts</a><a href="/booth-rescue-proof.html">Booth Rescue receipts</a><a href="/#clinic-access">Find a clinic</a></nav></div></footer></body>
+</html>

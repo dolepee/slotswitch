@@ -76,11 +76,11 @@
 .example-cycle li { display: grid; grid-template-columns: minmax(50px, .4fr) minmax(0, 1.6fr); gap: 5px 10px; font-size: .85rem; }
 .example-cycle li > span { min-width: 0; color: var(--subtle); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .example-cycle li span span { color: var(--primary-dark); }
-.example-unresolved { padding: 12px 14px; border-radius: 8px; background: #fff2ea; }
+.example-unresolved { padding: 12px 14px; border-radius: 8px; background: #273043; }
 .example-unresolved ul { display: grid; gap: 5px; margin-top: 6px; }
 .example-unresolved li { display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: .84rem; }
-.example-unresolved li span { color: #723723; }
-.example-recovery .example-onyx { background: #f0f3ff; }
+.example-unresolved li span { color: #ffc19c; }
+.example-recovery .example-onyx { background: #273043; }
 .example-onyx-heading { display: flex; align-items: start; justify-content: space-between; gap: 14px; }
 .example-onyx-heading .button { flex: none; }
 .example-snapshot { display: inline-block; margin-top: 7px; }

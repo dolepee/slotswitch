@@ -34,32 +34,28 @@ export function Practice() {
     setNote("Settled in practice. Nothing was sent.");
   }
 
-  return <section className="panel narrow" aria-labelledby="practice-title">
-    <a className="text-action" href="/">← Back to SlotSwitch</a>
-    <p className="notice"><strong>Practice rehearsal.</strong> Fictional bookings. Approvals and results are simulated in this browser. No wallet or Onyx activity.</p>
-    <h1 id="practice-title">Rehearse a recovery</h1>
-    <p>The four-team exchange exists, three of four teams approved, and one team cannot move. Walk the same path the product takes before you touch real bookings.</p>
-
+  return <section className="practice-studio" aria-labelledby="practice-title">
+    <header className="practice-intro"><p className="ss-kicker">Clinic practice</p><h1 id="practice-title">Recover a clinic</h1><p>One team cannot move. Close the old exchange and approve a replacement.</p><span className="practice-safety">Fictional bookings · no wallet, signature, or Onyx activity</span></header>
     <ol className="practice-steps">
       <li>
-        <h2>1. Review the original exchange</h2>
-        <p>{withdrawn ? "The original exchange is closed. It can no longer settle." : "Three of four teams approved. The exchange is still open, so the backup stays a draft."}</p>
-        <p><strong>Backup state: {backup.state}</strong> — {backup.rescued} requests recoverable with {backup.cycles[0]?.helpers ?? 0} helper. Invitation is not offered while the original can settle.</p>
+        <h2>Review the original exchange</h2>
+        <p>{withdrawn ? "The original exchange is closed. It can no longer settle." : "Three of four teams approved. The backup stays a draft."}</p>
+
       </li>
       <li>
-        <h2>2. Withdraw the original</h2>
-        <p>Withdraw the original in practice to make the backup available. No live booking will change.</p>
+        <h2>Withdraw the original</h2>
+        <p>Close the old exchange to unlock a backup.</p>
         <button type="button" className="button secondary" onClick={withdraw} disabled={withdrawn}>{withdrawn ? "Original withdrawn" : "Withdraw the original"}</button>
       </li>
       <li>
-        <h2>3. Offer the replacement</h2>
-        <p>{withdrawn ? "The backup is ready: three teams recover with one helper, and the team that cannot move keeps its booking." : "Withdraw the original first. A backup cannot be offered while it can still settle."}</p>
+        <h2>Inspect the replacement</h2>
+        <p>{withdrawn ? "Three teams can move. The unavailable team keeps its booking." : "Waiting for the original to close."}</p>
         <p><strong>Backup state: {backup.state}</strong>{cycle.length ? " — cycle " + cycle.map(s => "#" + s.id).join(" → ") : ""}</p>
       </li>
       <li>
-        <h2>4. Fresh approvals only</h2>
-        <p>Old approvals do not carry over. Review each team’s new appointment and act as that team to approve it in practice.</p>
-        {withdrawn && <ul>{cycle.map((slot, index) => {
+        <h2>Collect fresh approvals</h2>
+        <p>Earlier approvals do not carry over. Approve each new appointment.</p>
+        {withdrawn && <ul className="practice-approvals">{cycle.map((slot, index) => {
           const target = cycle[(index + 1) % cycle.length];
           const approved = approvals.some(item => item.holder === slot.holder);
           return <li key={slot.id}><p><strong>{slot.alias}</strong>: booking #{slot.id} → #{target.id} across {slot.issuer === target.issuer ? "the same desk" : "the other desk"}.</p>

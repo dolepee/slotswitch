@@ -45,7 +45,7 @@
 }
 
 .signer-step-body > p { max-width: 65ch; }
-.signer-step-body > p.signer-confirmed { color: #205139; font-weight: 700; }
+.signer-step-body > p.signer-confirmed { color: #a5ead3; font-weight: 700; }
 .signer-text-action { display: inline-flex; align-items: center; min-height: 44px; font-size: .88rem; }
 
 .signer-address {

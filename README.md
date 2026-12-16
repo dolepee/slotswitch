@@ -1,12 +1,19 @@
 # SlotSwitch
 
-**Booth Rescue:** [Review the signed Onyx evidence and exact sources](docs/booth-rescue-proof.md). The current intake v2 lifecycle and earlier v1 booking rehearsal are documented separately.
+**Start with [Booth Rescue practice](https://slotswitch.dolepee.com/booth-rescue/).** Veto Team B’s 10:30 route, run the permitted 10:55 fallback, and check which holder can request review. Try both vetoes to see both original appointments retained. The practice is an offline-capable simulation, not a signed transaction or admission to a booth.
+
+**Verify the two separate Onyx rehearsals** in the [human-readable receipt library](https://slotswitch.dolepee.com/booth-rescue-proof.html) and [pinned source and proof guide](https://github.com/dolepee/slotswitch/blob/201e0400b48b3a003a38c2641eea91b315726551/docs/booth-rescue-proof.md):
+
+- **Booking rescue (24 calls, earlier intake v1):** a veto preserved both confirmed bookings; the permitted fallback added a third while leaving the unused vacancy open. This run does not validate intake v2.
+- **Review requests (separate 16-call intake v2 lifecycle):** after a consented swap the former holder was refused, the current holder could request review once, and cancellation preserved historical records while clearing the current claim. This is not proof of attendance, completion, or a mainnet rehearsal.
+
+The [mainnet Booth Rescue core](https://gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/booth_rescue/slotswitch/v1) is a package reference, not a sample clinic or end-to-end onboarding path. The booking behavior above is evidenced on Onyx.
 
 SlotSwitch gives two independently operated mentor desks a shared roster. Each desk issues its own appointments, each affected team approves its exact move, and one settlement updates every affected booking. Both desks can inspect the same receipt or open their own view of the roster.
 
 The published clinic examples use synthetic rosters and real Onyx transactions.
 
-## Try it
+## Earlier clinic workflows
 
 - Try **V5 Clinic #4** without a wallet. Edit the test teams’ recorded availability, compare zero pair matches with a four-team rotation, and see all 12 appointments before and after. Edits stay in your browser. [Open the recovery replay](https://slotswitch.dolepee.com/example?scenario=clinic-v5-4)
 - Four test wallets used Adena to approve the exact moves after the clinic opened. The final approval confirmed all four replacements in one transaction. Eight other appointments stayed unchanged. [Read the four approvals without JavaScript](https://slotswitch.dolepee.com/clinic-4-proof/)
@@ -78,11 +85,13 @@ python3 scripts/local_sdk_v4.py
 
 The original signed harness targets V1 and covers desk acceptance, two-team and three-team exchanges, stale proposals, approval revocation, exclusive expiry, and receipt stability. The V4 harness covers two desk accounts, twelve bookings, four holder approvals, final `ApproveAndSettle`, eight unchanged bookings and the confirmed receipt. Both start a loopback Gno node with disposable accounts, remove their temporary signing keys and save reports in `.artifacts/` by default. Set `SLOTSWITCH_REPORT_DIR` to choose another report directory.
 
-The release workflow runs the frontend tests and both production builds, the V4 and V5 interpreter tests, and the signed V4 lifecycle. It downloads the pinned release tools and verifies their checksums. Public RPC availability is kept separate from these local checks.
+The release workflow runs the frontend tests and both production builds, the V4 and V5 interpreter tests, and the signed V4 lifecycle. A separate Booth Rescue job runs the seven local Gno fixtures using the pinned [Gno v1.9.0 release](https://github.com/gnolang/gno/releases/tag/v1.9.0), a verified Linux binary and its matching source revision. With that toolchain available locally, set `GNOROOT` to the v1.9.0 source checkout and run `(cd booth-rescue && gno test -v ./packages/...)`. Public RPC availability is kept separate from these local checks.
 
 ## Deployment
 
-Build with `VITE_SLOTSWITCH_V5=true npm run build` to open new clinics in V5, or `VITE_SLOTSWITCH_V4=true npm run build` to open new clinics in V4. The selected realm must be active on Onyx before publishing its build. Upload `dist/` to Cloudflare Pages. `public/_redirects` serves direct links. In the V5 build, the earlier versions’ roster and receipt URLs remain readable.
+Build with `VITE_SLOTSWITCH_V5=true npm run build` to open new clinics in V5, or `VITE_SLOTSWITCH_V4=true npm run build` to open new clinics in V4. The selected realm must be active on Onyx before publishing its build. Build output contains the static practice at `dist/booth-rescue/index.html` and proof at `dist/booth-rescue-proof.html`; Vite copies the practice script, stylesheet, font, icon, and shared stylesheet from `public/`. Their [source SHA-256 manifest](docs/booth-rescue-static-assets.sha256) records the captured production bytes. Once built, run `npm run preview` and open `/booth-rescue/` and `/booth-rescue-proof.html`. Neither requires a wallet.
+
+The V5 build reproduces these website sources and the reviewed homepage entry. Hosting configuration, historical immutable asset retention, onchain deployments, and other separately maintained pages are not reproduced by `npm run build`. The V5 build retains the older clinic and transfer routes and the distinct Clinic #4 proof.
 
 The original source matches [Onyx upload block 1,404,834](https://rpc.onyx.testnets.gno.land/block?height=1404834). The runtime files in `realm-v3/`, `realm-v4/`, and `realm-v5/` match upload blocks [1,458,368](https://rpc.onyx.testnets.gno.land/block?height=1458368), [1,479,019](https://rpc.onyx.testnets.gno.land/block?height=1479019), and [1,492,950](https://rpc.onyx.testnets.gno.land/block?height=1492950), respectively. The [V5 realm](https://onyx.testnets.gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/slotswitch/v5) exposes the current source and actions.
 

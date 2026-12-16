@@ -1,0 +1,99 @@
+@font-face{font-family:SlotBricolage;src:url("/fonts/bricolage-grotesque-latin.woff2") format("woff2");font-display:swap;font-weight:400 800}
+:root:root{color-scheme:dark;--ink:#f8f5ee;--subtle:#b4bccb;--muted:#b4bccb;--primary:#ff9279;--primary-dark:#ffc19c;--line:#3b4356;--control:#77839b;--paper:#202637;--soft:#273043;--accent:#a5ead3;--page:#121621;--ground:#121621;--peach:#ff9279;--sea:#a5ead3;--hero:SlotBricolage,system-ui,sans-serif;background:#121621;color:var(--ink);font-family:system-ui,sans-serif}
+body{background:#121621;color:#f8f5ee}h1,h2,h3{font-family:SlotBricolage,system-ui,sans-serif}
+.ss-chrome,.ss-footer{background:#121621;color:#f8f5ee;border-block-end:1px solid #3b4356}
+.ss-wrap{width:min(1200px,calc(100% - 40px));margin:auto;display:flex;align-items:center;justify-content:space-between;gap:8px 24px;min-height:74px}.ss-wrap nav{display:flex;flex-wrap:wrap;gap:0 18px}
+.ss-wrap a,.ss-tools a{display:inline-flex;align-items:center;min-height:44px;color:#f8f5ee;text-decoration:none}.ss-wrap a:hover,.ss-tools a:hover{text-decoration:underline;color:#ff9279}.ss-brand{font:780 1.4rem SlotBricolage,system-ui;white-space:nowrap}.ss-brand span{color:#ff9279;margin-right:.45rem}
+.ss-footer{border-block-start:1px solid #3b4356;margin-top:36px}.ss-footer .ss-wrap a{color:#b4bccb}
+.ss-tools{display:flex;justify-content:flex-end;align-items:center;gap:16px;padding-top:6px}.ss-tools .wallet-area{display:flex}.ss-tools .network{color:#a5ead3}
+:root:root .button.primary{background:#ff9279;color:#201412;border-color:#ff9279}:root:root .button.primary:hover{background:#ffc19c;color:#201412}
+:root:root .button.secondary,:root:root .button.outline{background:#202637;color:#f8f5ee;border-color:#77839b}
+:root:root .panel,:root:root .access,:root:root .notice,:root:root section.proof,main>section:not(.hero):not(.panel):has(.scope){color:#f8f5ee}
+:root:root input,:root:root select,:root:root textarea{color:#f8f5ee;background:#151b29;border-color:#77839b}
+:focus-visible{outline:3px solid #a5ead3!important;outline-offset:3px}.ss-skip{position:absolute;transform:translateY(-150%);background:#f8f5ee;color:#121621;padding:.5rem;z-index:10}.ss-skip:focus{transform:none}
+#root .hero-intro{padding:clamp(30px,6vw,91px) 0;grid-template-columns:1.4fr 1fr;gap:clamp(20px,6vw,100px)}
+#root .hero h1{font:760 clamp(3rem,6.3vw,6.4rem)/.94 SlotBricolage,system-ui;letter-spacing:-.075em;margin:16px 0}
+#root .hero h1 span{display:block;color:#ff9279}#root .hero-proof{background:#202637;border:1px solid #3b4356;border-radius:16px;padding:clamp(16px,3vw,35px);box-shadow:8px 8px 0 #273043}
+.ss-kicker{font:700 .79rem ui-monospace,monospace;letter-spacing:.075em;color:#a5ead3}
+.ss-practice-links{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:24px}.ss-practice-links a{display:grid;gap:4px;border:1px solid #3b4356;border-radius:9px;padding:12px;background:#202637;color:#f8f5ee;text-decoration:none}.ss-practice-links span{font-size:.83rem;color:#b4bccb}
+body:not(:has(#root)) main:not(.shell) section{background:#202637;color:#f8f5ee;border-color:#3b4356}body:not(:has(#root)) .kicker{color:#a5ead3}
+@media(max-width:650px){.ss-wrap{display:block;padding:8px 0}.ss-wrap nav{gap:0 12px}.ss-wrap nav a{font-size:.88rem}#root .hero-intro{display:block}#root .hero-proof{margin-top:25px}.ss-tools .wallet-area{margin:0}.ss-practice-links{gap:8px}}
+/* Product V3: each surface has a different job and reading order. */
+#root .hero-intro{align-items:center;grid-template-columns:minmax(0,1.24fr) minmax(0,1fr);position:relative}
+#root .hero-intro .access{padding:clamp(1rem,3vw,2.2rem);border-top:4px solid #ff9279;background:#202637;border-radius:14px}
+#root .hero-intro .access h2{font-size:clamp(1.65rem,3vw,2.4rem)}
+#root .hero-intro .access-form{display:grid;grid-template-columns:1fr;gap:.7rem}
+.ss-record-grid{grid-column:1/-1;display:grid;gap:24px;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:stretch}
+#root .ss-record-grid .hero-proof{margin:0;box-shadow:none}
+.practice-studio{max-width:850px;margin:auto;padding:16px 0 40px}
+.practice-intro{border-bottom:1px solid #3b4356;padding:clamp(22px,5vw,52px) 0}
+.practice-intro h1{font-size:clamp(2.6rem,7vw,5rem);letter-spacing:-.065em;margin:8px 0}
+.practice-safety{display:inline-block;margin-top:15px;padding:7px 10px;border:1px solid #617e79;color:#a5ead3;border-radius:4px}
+.practice-studio .practice-steps{list-style:none;counter-reset:stage;padding:0;display:grid;gap:10px;margin:22px 0}
+.practice-studio .practice-steps>li{counter-increment:stage;position:relative;margin:0;padding:18px 16px 18px 60px;background:#202637;border:1px solid #3b4356;border-radius:10px;min-width:0}
+.practice-studio .practice-steps>li::before{content:counter(stage,decimal-leading-zero);position:absolute;left:15px;top:18px;color:#ff9279;font:750 .95rem ui-monospace,monospace;border-bottom:2px solid #ff9279;padding-bottom:4px}
+.practice-studio h2{font-size:1.3rem;margin:0 0 5px}.practice-studio p{margin:5px 0 9px}.practice-studio button{margin-top:7px}
+.practice-approvals{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:8px;margin:10px 0}
+.practice-approvals>li{background:#151b29;border:1px solid #3b4356;padding:8px;border-radius:5px}
+.ss-workspace-label{border-bottom:1px solid #3b4356;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0 13px;margin-bottom:18px}.ss-workspace-label span{font:750 1rem SlotBricolage;color:#ff9279}.ss-workspace-label small{color:#a5ead3}
+body main.ss-ledger{max-width:900px;padding-top:35px}body main.ss-ledger section{border-left:4px solid #ff9279}body main.ss-ledger section li{padding:.4rem 0;border-bottom:1px solid #3b4356}
+@media(max-width:700px){.ss-record-grid{grid-template-columns:1fr}.practice-studio .practice-steps>li{padding-left:50px}.ss-workspace-label{font-size:.9rem}}
+.ss-step-number{display:inline-block;color:#ff9279;border-bottom:2px solid #ff9279;padding-bottom:4px;margin-right:.4rem;font:750 .95rem ui-monospace,monospace;letter-spacing:normal}
+.booth-rescue .ss-step-number,.eyebrow .ss-step-number{flex:none}
+.eyebrow:has(.ss-step-number){text-transform:none;letter-spacing:.01em}
+/* First-viewport composition, tuned against standard laptop and phone sizes. */
+#root main.main:has(> .hero){padding-block-start:clamp(12px,1.5vw,24px)}
+#root .hero:has(.hero-intro){padding-block-start:0;gap:clamp(16px,2.1vw,26px)}
+#root .hero-intro{align-items:start;padding-block:clamp(14px,2.1vw,33px) clamp(20px,2.6vw,36px);gap:clamp(24px,4.3vw,58px);margin-bottom:0}
+#root .hero h1{font-size:clamp(2.45rem,4.45vw,5rem);line-height:.98;letter-spacing:-.065em;margin:10px 0 12px}
+#root .hero-lead{font-size:1.06rem;line-height:1.43;margin-top:12px}
+#root .hero-intro .access{padding:clamp(14px,2vw,25px)}
+#root .hero-intro .access-form{margin-top:11px;gap:.45rem}
+#root .hero-intro .access-desk{margin-top:10px}
+#root .hero>.ss-practice-links{grid-column:1/-1;margin:0}
+@media(max-width:700px){
+  .ss-wrap{min-height:0;padding-block:4px}.ss-wrap nav{gap:0 10px}.ss-wrap nav a{min-height:40px}
+  #root .ss-tools:has(+main>.hero){padding-block-start:0}
+  #root .hero-intro{display:grid;grid-template-columns:1fr;gap:17px;padding-top:7px;border-bottom:0}
+  #root .hero h1{font-size:clamp(2.5rem,9.3vw,3.25rem);margin:7px 0}
+  #root .hero-lead{margin:6px 0}
+  #root .hero-example{margin-top:7px}
+  #root .hero-intro .access-form{margin-top:9px}
+}
+.ss-single .ss-wrap{display:flex;position:relative;justify-content:space-between;flex-wrap:nowrap;gap:8px 18px;padding-block:5px;min-height:64px}
+.ss-single .ss-desktop-nav{gap:clamp(9px,2.2vw,25px);flex-wrap:nowrap}
+.ss-single .ss-desktop-nav a,.ss-wallet{white-space:nowrap}
+.ss-wallet{display:flex;align-items:center;gap:.4rem}
+.ss-wallet button{white-space:nowrap}
+.ss-single .ss-menu{display:none}
+@media(max-width:800px){
+ .ss-single .ss-wrap{min-height:56px;gap:8px}
+ .ss-single .ss-desktop-nav{display:none}
+ .ss-single .ss-menu{display:block;margin-inline-start:auto}
+ .ss-menu summary{display:flex;min-height:44px;align-items:center;padding-inline:8px;cursor:pointer}
+ .ss-menu nav{position:absolute;top:calc(100% - 2px);right:0;left:0;z-index:20;display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;padding:6px 12px;border:1px solid #77839b;background:#202637;border-radius:8px}
+ .ss-wallet button,.ss-wallet a{font-size:.86rem;padding-inline:8px}
+}
+/* Right-weighted controls and accessible evidence surfaces. */
+.ss-single .ss-wrap{justify-content:flex-start}
+.ss-single .ss-brand{margin-right:auto}
+.ss-single .ss-desktop-nav{margin-left:auto;justify-content:flex-end}
+.ss-single .ss-wallet{margin-left:0}
+.ss-menu summary:focus-visible,.ss-wallet a:focus-visible{outline:3px solid #a5ead3;outline-offset:3px}
+.ss-ledger{color:#f8f5ee}
+.ss-ledger a:not(.audit-action){color:#a5ead3;text-decoration:underline;text-decoration-thickness:.09em;text-underline-offset:.23em}
+.ss-ledger a:not(.audit-action):hover{color:#f8f5ee}
+.ss-ledger .panel{background:#202637;border-color:#4b596f}
+.ss-ledger p,.ss-ledger caption{color:#c5cad5}
+.ss-ledger thead{background:#273043;color:#f8f5ee}
+.ss-ledger td,.ss-ledger th{border-color:#4b596f}
+.audit-intro{padding-bottom:16px;border-bottom:1px solid #4b596f}
+.audit-scope{border-inline-start:3px solid #a5ead3;padding-inline-start:11px}
+.audit-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;max-width:660px}
+.audit-facts>div{padding:12px;background:#202637;border:1px solid #4b596f;border-radius:8px}
+.audit-facts dt{color:#c5cad5;font-size:.82rem}.audit-facts dd{margin:4px 0;color:#ff9279;font:760 clamp(1.3rem,3vw,2.3rem) SlotBricolage,system-ui}
+.ss-ledger .audit-action{min-height:44px;display:inline-flex;align-items:center;gap:5px;background:#ff9279;color:#201412;border-radius:7px;padding:8px 11px;margin:0 8px 8px 0;font-weight:750;text-decoration:none}
+.ss-ledger .audit-action.secondary{background:#273043;color:#f8f5ee;border:1px solid #8090ac}
+.ss-ledger .audit-action:hover{text-decoration:underline}
+.ss-ledger .table-wrap:focus-visible,.ss-ledger a:focus-visible{outline:3px solid #a5ead3;outline-offset:3px}
+@media(max-width:450px){.audit-facts{gap:6px}.audit-facts>div{padding:8px}.audit-facts dt{font-size:.74rem}}
