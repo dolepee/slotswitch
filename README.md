@@ -1,5 +1,7 @@
 # SlotSwitch
 
+**Booth Rescue:** [Review the signed Onyx evidence and exact sources](docs/booth-rescue-proof.md). The current intake v2 lifecycle and earlier v1 booking rehearsal are documented separately.
+
 SlotSwitch gives two independently operated mentor desks a shared roster. Each desk issues its own appointments, each affected team approves its exact move, and one settlement updates every affected booking. Both desks can inspect the same receipt or open their own view of the roster.
 
 The published clinic examples use synthetic rosters and real Onyx transactions.
