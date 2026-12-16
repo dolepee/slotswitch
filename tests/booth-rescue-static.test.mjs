@@ -36,7 +36,10 @@ test("proof is script-free and keeps booking and intake rehearsals separate", ()
   assert.match(proof, /Booking recovery · 24 Onyx calls/);
   assert.match(proof, /Review requests · 16 Onyx calls, intake v2/);
   assert.match(proof, /Neither is a mainnet run/);
-  assert.equal([...proof.matchAll(/\/tx\?hash=0x[0-9a-f]{64}/g)].length, 4);
+  assert.match(proof, /slotswitch\/v1:1">Read the signed Onyx clinic roster/);
+  assert.match(proof, /intake\/v2">Intake v2/);
+  assert.match(proof, /Former holder refused/);
+  assert.equal([...proof.matchAll(/\/tx\?hash=0x[0-9a-f]{64}/g)].length, 5);
 });
 
 test("both Booth Rescue routes retain the confirmed holders and both vetoes preserve the original roster", () => {

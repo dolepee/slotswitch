@@ -43,7 +43,7 @@ function Home() {
         <p className="ss-kicker">Booth Rescue · Mentor clinics</p><h1>Make room. <span>Keep every booking.</span></h1>
         <p className="hero-lead">Two desks have one shared roster. Veto one route and use the other approved route to fit in a waitlisted team without taking anyone’s booking away.</p>
         <a className="button primary hero-example" href="/booth-rescue/">Try Booth Rescue <span aria-hidden="true">→</span></a>
-        <p><a className="text-action" href="/booth-rescue-proof.html">Read the Onyx proof <span aria-hidden="true">→</span></a></p>
+        <p><a className="text-action" href="https://onyx.testnets.gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/booth_rescue/slotswitch/v1:1">Open the signed Onyx roster <span aria-hidden="true">→</span></a> · <a className="text-action" href="/booth-rescue-proof.html">Read the receipts</a></p>
       </div>
     <section className="access" id="clinic-access" aria-labelledby="access-title">
       <h2 id="access-title" tabIndex={-1}>Find your appointment</h2>

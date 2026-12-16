@@ -2,9 +2,22 @@
 
 SlotSwitch coordinates a clinic shared by two desks. A team’s booking can move only along a permitted route. The independent intake package records a **review request for one confirmed booking revision**. It does not certify physical admission, completion, or attendance. Everything described here is fictional testnet evidence, not mainnet.
 
+[Read the signed final Onyx clinic roster](https://onyx.testnets.gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/booth_rescue/slotswitch/v1:1). The separate native receipts below show the veto and permitted fallback. [Mainnet core](https://gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/booth_rescue/slotswitch/v1) and [mainnet intake v2](https://gno.land/r/g1emaatyzwwlgzhpxvpsnmx385h2v5pklkqdju3u/booth_rescue/intake/v2) are deployments only.
+
 ## Source and tests
 
 The clean package manifests and production `.gno` sources are in [booth-rescue/packages](../booth-rescue/packages). The modules use the original deployer’s namespace: core `slotswitch/v1` and patched `intake/v2`. The seven `*_filetest.gno` cases are test fixtures only; do not ship them in package uploads. With a Gno toolchain compatible with the deployed Gno 0.9 modules, run `cd booth-rescue && gno test -v ./packages/...`. The v2 fixtures use v2 imports while keeping the same core. The extra local regression verifies that after a swap and cancellation the same desk can reissue the same time to the canceled holder as a new booking; it is local VM evidence, not part of the Onyx receipt series.
+
+## Failure coverage at a glance
+
+| Case | Evidence |
+| --- | --- |
+| Stale calendar | [Planner refuses stale or missing calendars](../tests/recovery-question.test.mjs); this is a browser-side planning test, not a native receipt. |
+| Revision drift | [Planner keeps current revisions](../tests/recovery.test.mjs); the intake lifecycle below separately records the effect of a real signed replacement. |
+| Double claim | [Duplicate request refused](../booth-rescue/packages/intake/intake_revision_4_filetest.gno) and Onyx block 1,904,239 below. |
+| Old holder refused | [Former holder refused](../booth-rescue/packages/intake/intake_revision_3_filetest.gno) and Onyx block 1,904,210 below. |
+| Cancellation and reissue | [Local Gno regression](../booth-rescue/packages/intake/swap_cancel_reissue_filetest.gno); the signed v2 run also checks cancellation, not reissue. |
+| Missing consent | [Practice covers both vetoes](../tests/booth-rescue-static.test.mjs); Onyx block 1,903,483 below records one veto preserving the two bookings. |
 
 ## Current check-in lifecycle: 16 calls with intake v2
 
@@ -31,4 +44,4 @@ The veto preserved two existing bookings; the later path added a third booking w
 ## Inspection pointers
 
 - Core `Render` offers the official roster for a clinic. `BoothDecision(clinicID)` identifies the chosen route; `BoothPathState(clinicID, vacancyID)` exposes a particular route state. For a waitlist plan, look up `WaitlistState(clinicID, planID)`. The view definitions are in [core source](../booth-rescue/packages/slotswitch).
-- Intake `ClaimedBy(clinicID, slotID)` concerns only the active, confirmed booking revision. For a known historical revision, call `ClaimedByRevision(clinicID, slotID, revision)`. In the v2 lifecycle fixture, inspect slot 1 revisions 1 and 2 separately; an inactive slot has no current claim. The method does not enumerate all history. See [intake source](../booth-rescue/packages/intake/intake.gno).
+- Intake `ClaimedBy(clinicID, slotID)` concerns only the active, confirmed booking revision. For a known historical revision, call `ClaimedByRevision(clinicID, slotID, revision)`. In the v2 lifecycle fixture, inspect slot 1 revisions 1 and 2 separately; an inactive slot has no current claim. The method does not enumerate all history. `Claim` has no wall clock cutoff; the origin must hold the active, confirmed current revision and can file once for that revision. Cancellation clears current eligibility and keeps historical records. See [intake source](../booth-rescue/packages/intake/intake.gno).
