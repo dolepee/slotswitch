@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Walk the exhibition floor. Work through a fictional appointment rescue and inspect the independently verified Onyx testnet receipts.">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'; object-src 'none'; connect-src 'none'">
+<title>Booth Rescue | SlotSwitch</title>
+<link rel="icon" href="./assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./exhibition.css">
+<script src="./practice.js" defer></script>
+<link rel="stylesheet" href="/slot-unified.css">
+</head>
+<body>
+<a href="#main" class="skip">Skip to the incident</a>
+<header class="ss-chrome ss-single"><div class="ss-wrap"><a class="ss-brand" href="/" aria-label="SlotSwitch home"><span aria-hidden="true">▰</span> SlotSwitch</a><nav class="ss-desktop-nav" aria-label="SlotSwitch navigation"><a href="/new">Create clinic</a><a href="/practice">Clinic practice</a><a href="/booth-rescue/">Booth Rescue</a><a href="/transfers/current">Transfers</a></nav><details class="ss-menu"><summary>Menu</summary><nav aria-label="SlotSwitch navigation"><a href="/new">Create clinic</a><a href="/practice">Clinic practice</a><a href="/booth-rescue/">Booth Rescue</a><a href="/transfers/current">Transfers</a></nav></details><div class="ss-wallet"><a href="/#wallet-setup">Wallet setup</a></div></div></header>
+<main class="shell" id="main">
+<section class="hero" aria-labelledby="hero-title">
+<div class="hero-copy">
+<p class="eyebrow"><span class="signal"></span> Booth rescue practice <span class="rule"></span> INCIDENT 01</p>
+<h1 id="hero-title">Make room for <em>one more team.</em></h1>
+<p class="lede">Team C can only make 10:00. That slot is confirmed for Team A, and both open slots are too late. Rescue Team C without dropping a confirmed booking.</p>
+<div class="hero-actions"><button type="button" class="button primary" id="start">Try rescuing a booth <span aria-hidden="true">↘</span></button><span class="small">No wallet or sign-in<br>Practice only</span></div>
+</div>
+<aside class="incident" aria-labelledby="incident-title">
+<div class="incident-head"><span>Starting roster</span><span class="light">Action needed</span></div>
+<div class="incident-body"><h2 id="incident-title">Direct assignment fails.</h2>
+<dl class="incident-slots">
+<div><dt>10:00 · Booth A</dt><dd><span class="dot locked"></span> Team A confirmed</dd></div>
+<div><dt>10:15 · Booth B</dt><dd><span class="dot locked"></span> Team B confirmed</dd></div>
+<div><dt>10:30 · Booth A</dt><dd><span class="dot denied"></span> Open, too late for Team C</dd></div>
+<div><dt>10:55 · Booth B</dt><dd><span class="dot denied"></span> Open, too late for Team C</dd></div>
+</dl>
+<p>Team A can move only to the exact slot they approved in advance. Taking away a booking is not an option.</p></div>
+</aside>
+</section>
+
+<section class="workspace" id="floor" aria-labelledby="floor-title" hidden>
+<div class="section-head"><div><p class="eyebrow"><span class="ss-step-number">01</span> Decide</p><h2 id="floor-title" tabindex="-1">What can the floor lead do?</h2></div><span class="badge neutral">Practice does not sign or send</span></div>
+<div class="work-grid">
+<div class="panel decisions">
+<h3>Two fallback routes</h3>
+<p class="muted">Both routes move Team B into a later slot, freeing 10:15 for Team A and 10:00 for Team C. Each move was approved in advance. Veto a route to see what still works.</p>
+<fieldset id="permissions"><legend>Revocable permissions</legend>
+<label class="permission"><input type="checkbox" id="early"><span class="permission-copy"><strong>Team B vetoes 10:30</strong><small>Withdraw Team B’s permission for the earlier slot.</small></span><span class="pill" id="early-state">Allowed</span></label>
+<label class="permission"><input type="checkbox" id="late"><span class="permission-copy"><strong>Booth B vetoes 10:55</strong><small>Withdraw the issuing booth’s permission for the later slot.</small></span><span class="pill" id="late-state">Allowed</span></label>
+</fieldset>
+<p class="next" id="prediction" role="status" aria-live="polite">Both routes are available. The floor lead will try 10:30 first.</p>
+<div class="work-actions"><button type="button" id="run" class="button primary">Run recovery <span aria-hidden="true">→</span></button><button type="button" id="reset" class="button quiet" hidden>Try another decision</button></div>
+</div>
+<div class="panel roster-panel"><div class="roster-head"><p class="eyebrow">Two separate booths</p><span class="badge neutral" id="roster-mode">Starting roster</span></div>
+<h3>Bookings <output id="booking-count" aria-label="Confirmed bookings">2</output></h3>
+<div class="roster-wrap"><table>
+<thead><tr><th scope="col">Appointment</th><th scope="col">Before</th><th scope="col">After practice</th></tr></thead>
+<tbody id="roster-body">
+<tr><th scope="row">10:00 <span>Booth A</span></th><td>Team A</td><td>Team A</td></tr>
+<tr><th scope="row">10:15 <span>Booth B</span></th><td>Team B</td><td>Team B</td></tr>
+<tr><th scope="row">10:30 <span>Booth A</span></th><td>Open</td><td>Open</td></tr>
+<tr><th scope="row">10:55 <span>Booth B</span></th><td>Open</td><td>Open</td></tr>
+</tbody></table></div>
+<p class="roster-note" id="roster-note">Practice times are illustrative. Two teams already have confirmed appointments.</p>
+</div>
+</div>
+<section class="verdict" id="verdict" aria-labelledby="verdict-title" hidden>
+<div><p class="eyebrow"><span class="ss-step-number">02</span> Review</p><h2 id="verdict-title" tabindex="-1"></h2><p id="verdict-copy"></p></div>
+<div class="verdict-side" id="verdict-side"></div>
+</section>
+<section class="intake" id="intake" aria-labelledby="intake-title" hidden>
+<div class="section-head"><div><p class="eyebrow"><span class="ss-step-number">03</span> Request a review</p><h2 id="intake-title">Who can request a review at 10:00?</h2></div><span class="badge neutral">Separate mentor desk</span></div>
+<div class="intake-grid">
+<div class="panel"><h3>The review desk checks the current booking</h3><p class="muted">A separate desk checks whether the requester holds the current confirmed booking. This simulation covers one booking after a swap. Cancellation and revision history are covered in the separate Onyx intake v2 proof.</p>
+<div class="intake-controls"><button type="button" id="try-old" class="button outline">Request as Team A</button><button type="button" id="try-new" class="button primary">Request as Team C</button><button type="button" id="try-repeat" class="button outline" hidden>Try Team C again</button></div></div>
+<div class="panel log-panel"><h3 id="intake-log-title" tabindex="-1">Intake log <span class="badge neutral">Practice</span></h3><ol id="intake-log" aria-live="polite" aria-relevant="additions"></ol><p id="intake-empty" class="muted">No review requests yet.</p></div>
+</div></section>
+</section>
+
+<section id="onyx-proof" class="proof" aria-labelledby="proof-title">
+<div class="proof-head"><div><p class="eyebrow"><span class="signal"></span> Separate Onyx testnet evidence</p><h2 id="proof-title">Practice here. Verify the real tests separately.</h2><p class="muted">The 24-call booking rehearsal and the 16-call intake v2 rehearsal were distinct runs with fictional bookings. A review request never proves admission or attendance.</p></div></div>
+<p><a class="button outline proof-link" href="/booth-rescue-proof.html">Read the testnet proof and receipts <span aria-hidden="true">↗</span></a></p>
+</section>
+
+</main>
+<noscript><p class="shell">Practice requires JavaScript. The Onyx evidence link above works without it.</p></noscript>
+<footer class="ss-footer"><div class="ss-wrap"><a class="ss-brand" href="/">SlotSwitch</a><nav aria-label="Evidence and help"><a href="/example">Recovery example</a><a href="/demo">Historical replay</a><a href="/clinic-4-proof/">Audit receipts</a><a href="/booth-rescue-proof.html">Booth Rescue receipts</a><a href="/#clinic-access">Find a clinic</a></nav></div></footer></body>
+</html>

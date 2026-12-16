@@ -26,17 +26,21 @@
     thead { background: #eef0fb; }
     code { overflow-wrap: anywhere; }
   </style>
+<link rel="stylesheet" href="/slot-unified.css">
 </head>
-<body>
-  <main>
-    <nav aria-label="SlotSwitch"><a href="/">SlotSwitch</a><a href="/example?scenario=clinic-v5-4">Try the wallet-free replay</a></nav>
-    <h1>Four approvals, one settlement</h1>
-    <p>V5 Clinic #4 on Onyx testnet. The roster is synthetic. Four test wallets signed the original exchange through Adena.</p>
-    <p>The first three approvals left both rosters intact. The fourth approval moved all four holders together in block <strong>1,495,409</strong>. Eight of the 12 original bookings stayed in place.</p>
-
+<body><a class="ss-skip" href="#main">Skip to content</a><header class="ss-chrome ss-single"><div class="ss-wrap"><a class="ss-brand" href="/" aria-label="SlotSwitch home"><span aria-hidden="true">▰</span> SlotSwitch</a><nav class="ss-desktop-nav" aria-label="SlotSwitch navigation"><a href="/new">Create clinic</a><a href="/practice">Clinic practice</a><a href="/booth-rescue/">Booth Rescue</a><a href="/transfers/current">Transfers</a></nav><details class="ss-menu"><summary>Menu</summary><nav aria-label="SlotSwitch navigation"><a href="/new">Create clinic</a><a href="/practice">Clinic practice</a><a href="/booth-rescue/">Booth Rescue</a><a href="/transfers/current">Transfers</a></nav></details><div class="ss-wallet"><a href="/#wallet-setup">Wallet setup</a></div></div></header>
+  <main class="ss-ledger" id="main"><p class="ss-kicker">Receipt library · Onyx testnet</p>
+    <header class="audit-intro">
+      <h1>Clinic 4 audit receipts</h1>
+      <p>See who approved the exchange, what changed, and the transaction that settled it.</p>
+      <p class="audit-scope">Historical Onyx testnet record. The roster and participants are fictional. Four test wallets approved the exchange through Adena.</p>
+      <dl class="audit-facts"><div><dt>Approvals</dt><dd>4 of 4</dd></div><div><dt>Bookings moved</dt><dd>4</dd></div><div><dt>Bookings unchanged</dt><dd>8</dd></div></dl>
+      <p>The first three approvals did not change the roster. The fourth settled all four moves together in block <strong>1,495,409</strong>.</p>
+      <p><a class="audit-action" href="#approvals">Inspect the approval receipts <span aria-hidden="true">↘</span></a> <a class="audit-action secondary" href="/example?scenario=clinic-v5-4">Open the wallet-free replay</a></p>
+    </header>
     <section class="panel" aria-labelledby="approvals">
       <h2 id="approvals">Recorded approvals</h2>
-      <div class="table-wrap" role="region" aria-label="Approval table" tabindex="0">
+      <div class="table-wrap" role="region" aria-label="Approval and settlement receipts, scroll to see every column" tabindex="0">
         <table>
           <caption>Original and replacement appointments in WAT (UTC+1), November 29, 2026.</caption>
           <thead><tr><th scope="col">Holder</th><th scope="col">Gave up</th><th scope="col">Received</th><th scope="col">Signed action and block</th></tr></thead>
@@ -84,5 +88,5 @@
       <p>From the repository, run <code>npm ci</code> and <code>npm test</code> to run the 58 frontend tests. <code>npm run verify:onyx</code> checks the original bookings, approvals, settlement and resulting roster against public Onyx.</p>
     </section>
   </main>
-</body>
+<footer class="ss-footer"><div class="ss-wrap"><a class="ss-brand" href="/">SlotSwitch</a><nav aria-label="Evidence and help"><a href="/example">Recovery example</a><a href="/demo">Historical replay</a><a href="/clinic-4-proof/">Audit receipts</a><a href="/booth-rescue-proof.html">Booth Rescue receipts</a><a href="/#clinic-access">Find a clinic</a></nav></div></footer></body>
 </html>

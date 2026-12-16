@@ -9,12 +9,12 @@
 .recovery-people, .recovery-moves { list-style: none; padding: 0; margin: 0; }
 .recovery-people li + li { border-top: 1px solid var(--line); }
 .recovery-people button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; text-align: left; align-items: center; width: 100%; min-height: 56px; border: 0; background: none; color: var(--ink); padding: 9px 9px 9px 13px; border-radius: 6px; }
-.recovery-people button:hover { background: #f5f6fc; }
+.recovery-people button:hover { background: #202637; }
 .recovery-people button[aria-pressed="true"] { background: var(--soft); }
 .recovery-people strong, .recovery-people small, .recovery-option-list small { display: block; overflow-wrap: anywhere; }
 .recovery-people small, .recovery-option-list small { color: var(--subtle); line-height: 1.25; margin-top: 3px; }
 .recovery-availability { color: var(--subtle); font-size: .73rem; text-align: right; }
-.recovery-availability.needs-move { color: #803620; font-weight: 700; }
+.recovery-availability.needs-move { color: #ffc19c; font-weight: 700; }
 .recovery-editor-controls { min-width: 0; padding: 0; margin: 18px 0 0; border: 0; }
 .recovery-editor-footer { display: flex; gap: 10px; align-items: start; flex-wrap: wrap; border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; }
 .recovery-editor > .caption { margin-top: 8px; }
@@ -28,7 +28,7 @@
 .recovery-option-list input[type="checkbox"] { flex: none; min-height: 0; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--primary); }
 .recovery-option-list label > span { min-width: 0; }
 .recovery-option-list strong { font-size: .85rem; }
-.recovery-option-list .recovery-conflict { color: #803620; }
+.recovery-option-list .recovery-conflict { color: #ffc19c; }
 .recovery-calendar-status { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .recovery-conflicting-teams { padding-left: 1.3em; margin: 4px 0 0; }
 .recovery-handoff summary { cursor: pointer; font-weight: 700; padding-block: 4px; }
