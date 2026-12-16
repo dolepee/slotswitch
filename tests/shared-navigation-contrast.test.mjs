@@ -36,3 +36,26 @@ test("confirmed and approved small text meets WCAG AA contrast on the confirmati
     assert.ok((upper + 0.05) / (lower + 0.05) >= 4.5, label);
   }
 });
+
+test("ExchangeMap pairs dark team ink with pale fills and pale team text with dark surfaces", () => {
+  const css = read("src/style.css");
+  const theme = read("public/slot-unified.css");
+  const declaration = (text, property) => text?.match(new RegExp(property + ":\\s*#([0-9a-f]{6})", "i"))?.[1];
+  const darkCard = declaration(theme.match(/:root:root\s*\{([^}]+)\}/)?.[1], "--paper");
+  assert.ok(darkCard);
+  const ratio = (first, second) => {
+    const [low, high] = [luminance(first), luminance(second)].sort((a, b) => a - b);
+    return (high + 0.05) / (low + 0.05);
+  };
+  for (const team of ["A", "B", "C"]) {
+    const palette = css.match(new RegExp("\\.team-" + team + "\\s*\\{([^}]+)\\}"))?.[1];
+    const ink = declaration(palette, "--team-ink");
+    const tint = declaration(palette, "--team-tint");
+    assert.ok(ink && tint, team);
+    assert.ok(ratio(ink, tint) >= 4.5, "selected and hovered Team " + team);
+    assert.ok(ratio(darkCard, tint) >= 4.5, "unselected Team " + team);
+  }
+  assert.match(css, /\.route-stop\.route-selected\s+\s*:is\(time, small, strong\)\s*\{\s*color:\s*var\(--team-ink\)/);
+  assert.match(css, /\.route-filter:hover\s*\{\s*background:\s*var\(--team-tint\);\s*color:\s*var\(--team-ink\)/);
+  assert.match(css, /\.route-filter\[aria-pressed=true\]\s*\{\s*background:\s*var\(--team-ink\);\s*color:\s*var\(--team-tint\)/);
+});

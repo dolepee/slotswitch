@@ -85,12 +85,13 @@ small { font-size: .76rem; }
 .team-C { --team-ink: #316353; --team-tint: #e0efe9; }
 .route-stop { display: flex; justify-content: space-between; align-items: center; gap: 4px 7px; flex-wrap: wrap; border: 1px solid #c6d1ee; min-height: 60px; padding: 8px 9px; border-radius: 8px; background: var(--paper); }
 .route-stop.route-selected { border-color: var(--team-ink); background: var(--team-tint); }
-.route-stop strong { width: fit-content; color: var(--team-ink); font-size: .78rem; font-weight: 700; white-space: nowrap; }
+.route-stop strong { width: fit-content; color: var(--team-tint); font-size: .78rem; font-weight: 700; white-space: nowrap; }
 .route-slot { display: grid; line-height: 1.12; }
 .route-slot time { font-weight: 700; font-size: 1rem; font-variant-numeric: tabular-nums; }
 .route-slot small { margin-top: 3px; color: var(--subtle); font-size: .7rem; }
+.route-stop.route-selected :is(time, small, strong) { color: var(--team-ink); }
 .route-tracks { position: relative; grid-column: 2; grid-row: 2; height: 100%; }
-.route-line { position: absolute; inset: 0; color: var(--team-ink); }
+.route-line { position: absolute; inset: 0; color: var(--team-tint); }
 .route-line.route-muted { opacity: .2; }
 .route-line i { position: absolute; background: currentColor; }
 .route-start { top: var(--from); left: 0; width: var(--bend); height: 2px; }
@@ -98,9 +99,9 @@ small { font-size: .76rem; }
 .route-end { top: var(--to); left: var(--bend); right: 2px; height: 2px; }
 .route-end::after { content: ""; position: absolute; top: -4px; right: -2px; width: 8px; height: 10px; background: currentColor; clip-path: polygon(0 0, 35% 0, 100% 50%, 35% 100%, 0 100%, 66% 50%); }
 .route-controls { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 19px; }
-.route-filter { min-height: 44px; padding: 7px 12px; background: var(--paper); color: var(--team-ink); font-size: .84rem; font-weight: 700; border: 1px solid #8390b1; border-radius: 7px; }
-.route-filter:hover { background: var(--team-tint); }
-.route-filter[aria-pressed=true] { background: var(--team-ink); color: var(--paper); border-color: var(--team-ink); }
+.route-filter { min-height: 44px; padding: 7px 12px; background: var(--paper); color: var(--team-tint); font-size: .84rem; font-weight: 700; border: 1px solid #8390b1; border-radius: 7px; }
+.route-filter:hover { background: var(--team-tint); color: var(--team-ink); }
+.route-filter[aria-pressed=true] { background: var(--team-ink); color: var(--team-tint); border-color: var(--team-ink); }
 .route-summary { color: #c2cce4; font-size: .88rem; line-height: 1.45; margin-top: 12px; min-height: 2.9em; }
 .panel { padding: clamp(19px, 3vw, 31px); border: 1px solid var(--line); background: var(--paper); border-radius: 13px; }
 .panel h1 + p, .panel h2 + p { margin-top: 9px; }
